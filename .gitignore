@@ -1,0 +1,31 @@
+# Private reference material
+/private/
+/docs/project-plan.md
+/CLAUDE.md
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+/build/
+/dist/
+.venv/
+
+# Tool caches
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Files Spark leaves behind
+spark-warehouse/
+metastore_db/
+derby.log
+
+# Secrets and personal settings
+.env
+.claude/settings.local.json
+.vscode/
+.idea/
+.DS_Store

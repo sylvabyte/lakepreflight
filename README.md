@@ -14,6 +14,20 @@ Run unmodified Databricks notebooks on your laptop or in CI, using:
 
 It will not replace testing on a real Databricks workspace. It is meant to catch mistakes before you get there.
 
+## Development
+
+You need [uv](https://docs.astral.sh/uv/) and Java 17. On Windows, work inside WSL2.
+
+```bash
+uv sync
+uv run pytest                  # all tests
+uv run pytest -m "not spark"   # fast tests, no Java needed
+```
+
 ## About
 
 An independent open-source project by [Sylvabyte Labs](https://github.com/sylvabyte). Not affiliated with or endorsed by Databricks.
+
+Maintainer: Rajas Sanjay Ubhare ([@rajasubhare](https://github.com/rajasubhare)).
+
+Licensed under the [Apache License 2.0](LICENSE).

@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, develop]
+
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the older run.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+# Actions are pinned to a commit, because a tag can be moved to different code.
+jobs:
+  checks:
+    name: Lint, types and build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --locked
+      - run: uv run --locked ruff check .
+      - run: uv run --locked ruff format --check .
+      - run: uv run --locked mypy
+      - run: uv build
+
+  spark:
+    name: Python ${{ matrix.python }}, PySpark ${{ matrix.pyspark }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { python: "3.11", pyspark: "3.5" }
+          - { python: "3.12", pyspark: "4.0" }
+          - { python: "3.12", pyspark: "4.1" }
+    env:
+      UV_PYTHON: ${{ matrix.python }}
+      PYSPARK_VERSION: ${{ matrix.pyspark }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Confirm the PySpark version under test
+        run: >-
+          uv run --locked --isolated --with "pyspark==${PYSPARK_VERSION}.*"
+          python -c "import os, sys, pyspark; print(sys.version, pyspark.__version__);
+          sys.exit(not pyspark.__version__.startswith(os.environ['PYSPARK_VERSION'] + '.'))"
+      - run: uv run --locked --isolated --with "pyspark==${PYSPARK_VERSION}.*" pytest
+
+  no-spark:
+    name: No Spark, ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      # Without the dev group PySpark is not installed, so these tests cannot depend on it.
+      - run: uv run --locked --no-dev pytest tests/unit

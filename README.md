@@ -28,6 +28,8 @@ uv run pytest -m "not spark"   # fast tests, no Java needed
 
 An independent open-source project by [Sylvabyte Labs](https://github.com/sylvabyte). Not affiliated with or endorsed by Databricks.
 
-Maintainer: Rajas Sanjay Ubhare ([@rajasubhare](https://github.com/rajasubhare)).
+Maintainers: Rajas Sanjay Ubhare ([@rajasubhare](https://github.com/rajasubhare)) and Mayankkumar Patel ([@mayankpatelcs](https://github.com/mayankpatelcs)).
+
+Everyone taking part is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 Licensed under the [Apache License 2.0](LICENSE).

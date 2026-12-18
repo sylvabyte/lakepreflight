@@ -1,0 +1,38 @@
+name: Bug report
+description: Something fails, or behaves differently from Databricks
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Issues are public. Remove secrets, workspace URLs, real storage paths and customer data.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Include what you expected instead, and the full error message.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Smallest notebook and test that show the problem
+      render: python
+    validations:
+      required: true
+  - type: textarea
+    id: versions
+    attributes:
+      label: Versions
+      value: |
+        LakePreflight:
+        Python:
+        PySpark:
+        Java:
+        Operating system:
+    validations:
+      required: true
+  - type: input
+    id: runtime
+    attributes:
+      label: Databricks Runtime
+      description: If you compared with a real workspace, which runtime version was it?

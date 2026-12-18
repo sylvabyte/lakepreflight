@@ -1,0 +1,63 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "lakepreflight"
+version = "0.1.0.dev0"
+description = "Test Databricks notebooks offline with pytest. No cluster, no token."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "The LakePreflight Authors" }]
+maintainers = [{ name = "Rajas Sanjay Ubhare" }]
+keywords = ["databricks", "pyspark", "pytest", "testing", "data-engineering"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Framework :: Pytest",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development :: Testing",
+    "Typing :: Typed",
+]
+dependencies = ["pytest>=8"]
+
+[project.optional-dependencies]
+# Raise the upper limit only after the new version is in the test matrix.
+spark = ["pyspark>=3.5,<4.2"]
+
+[project.urls]
+Repository = "https://github.com/sylvabyte/lakepreflight"
+Issues = "https://github.com/sylvabyte/lakepreflight/issues"
+
+[dependency-groups]
+dev = ["lakepreflight[spark]", "mypy>=1.18", "ruff>=0.14"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/lakepreflight"]
+
+# List what ships, so a stray local file can never end up in a release.
+[tool.hatch.build.targets.sdist]
+only-include = ["src", "tests", "README.md", "LICENSE", "pyproject.toml"]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[tool.mypy]
+files = ["src"]
+python_version = "3.11"
+strict = true
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+# tests/contract is left out: it needs a real Databricks workspace.
+testpaths = ["tests/unit", "tests/spark"]
+addopts = ["--strict-markers", "--strict-config"]
+markers = ["spark: needs PySpark and Java"]

@@ -7,3 +7,7 @@ class LakePreflightError(Exception):
 
 class NotebookFormatError(LakePreflightError):
     """The file is not a Databricks notebook exported as a `.py` source file."""
+
+
+class UnsupportedFeatureError(LakePreflightError):
+    """The notebook uses a Databricks feature that LakePreflight cannot run."""

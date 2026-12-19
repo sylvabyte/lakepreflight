@@ -3,9 +3,10 @@ from pathlib import Path
 import pytest
 
 from lakepreflight.errors import LakePreflightError, NotebookFormatError
-from lakepreflight.notebook import read_source
+from lakepreflight.notebook import Cell, read_cells, read_source
 
 HEADER = "# Databricks notebook source\n"
+SEPARATOR = "\n# COMMAND ----------\n\n"
 
 
 def write(folder: Path, text: str, encoding: str = "utf-8") -> Path:
@@ -59,3 +60,47 @@ def test_jupyter_notebook_is_an_error_that_says_what_to_do(tmp_path: Path, name:
         read_source(path)
     assert str(path) in str(caught.value)
     assert "source file (.py)" in str(caught.value)
+
+
+def test_splits_cells_and_remembers_where_each_one_starts(tmp_path: Path) -> None:
+    path = write(tmp_path, HEADER + "a = 1\nb = 2\n" + SEPARATOR + "c = 3\n")
+    assert read_cells(path) == [
+        Cell(source="a = 1\nb = 2", first_line=2),
+        Cell(source="c = 3", first_line=7),
+    ]
+
+
+def test_blank_lines_and_indentation_inside_a_cell_are_kept(tmp_path: Path) -> None:
+    code = "def total():\n\n    return 1"
+    assert read_cells(write(tmp_path, HEADER + code + "\n")) == [Cell(code, first_line=2)]
+
+
+def test_blank_cells_are_dropped_without_shifting_line_numbers(tmp_path: Path) -> None:
+    path = write(tmp_path, HEADER + SEPARATOR + "  \n" + SEPARATOR + "a = 1\n")
+    assert read_cells(path) == [Cell("a = 1", first_line=9)]
+
+
+def test_header_alone_has_no_cells(tmp_path: Path) -> None:
+    assert read_cells(write(tmp_path, HEADER)) == []
+
+
+def test_only_a_whole_separator_line_splits_cells(tmp_path: Path) -> None:
+    code = 'a = "# COMMAND ----------"\n# COMMAND the fleet\nb = 2'
+    assert read_cells(write(tmp_path, HEADER + code)) == [Cell(code, first_line=2)]
+
+
+def test_reading_cells_also_needs_the_header(tmp_path: Path) -> None:
+    with pytest.raises(NotebookFormatError):
+        read_cells(write(tmp_path, "a = 1\n"))
+
+
+# str.splitlines() treats these as line ends, but Python code does not.
+@pytest.mark.parametrize("character", ["\x0c", "\x1c", "\x85", "\u2028"])
+def test_line_numbers_agree_with_python(tmp_path: Path, character: str) -> None:
+    text = HEADER + f"a = 1  # {character}\n" + SEPARATOR + "b = 2\nraise ValueError\n"
+    path = write(tmp_path, text)
+    cell = read_cells(path)[1]
+    code = compile("\n" * (cell.first_line - 1) + cell.source, str(path), "exec")
+    with pytest.raises(ValueError) as caught:
+        exec(code)
+    assert caught.traceback[-1].lineno + 1 == text.split("\n").index("raise ValueError") + 1

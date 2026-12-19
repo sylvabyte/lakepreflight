@@ -104,3 +104,35 @@ def test_line_numbers_agree_with_python(tmp_path: Path, character: str) -> None:
     with pytest.raises(ValueError) as caught:
         exec(code)
     assert caught.traceback[-1].lineno + 1 == text.split("\n").index("raise ValueError") + 1
+
+
+def test_windows_line_endings_give_the_same_cells(tmp_path: Path) -> None:
+    text = HEADER + "a = 1\nb = 2\n" + SEPARATOR + "c = 3\n"
+    unix, windows = tmp_path / "unix.py", tmp_path / "windows.py"
+    # Bytes, because write_text() changes line endings on Windows.
+    unix.write_bytes(text.encode())
+    windows.write_bytes(text.replace("\n", "\r\n").encode())
+    assert read_cells(windows) == read_cells(unix)
+    assert [cell.first_line for cell in read_cells(windows)] == [2, 7]
+
+
+def test_separators_without_code_give_no_cells(tmp_path: Path) -> None:
+    assert read_cells(write(tmp_path, HEADER + SEPARATOR + SEPARATOR)) == []
+
+
+def test_file_without_a_final_line_ending(tmp_path: Path) -> None:
+    path = write(tmp_path, HEADER + "a = 1\n" + SEPARATOR + "b = 2")
+    assert read_cells(path) == [Cell("a = 1", first_line=2), Cell("b = 2", first_line=6)]
+
+
+def test_text_in_any_language_is_kept(tmp_path: Path) -> None:
+    code = 'city = "München नमस्ते 東京"'
+    assert read_cells(write(tmp_path, HEADER + code)) == [Cell(code, first_line=2)]
+
+
+@pytest.mark.parametrize("encoding", ["utf-16", "cp1252"])
+def test_file_that_is_not_utf8_is_an_error(tmp_path: Path, encoding: str) -> None:
+    path = write(tmp_path, HEADER + 'city = "München"\n', encoding=encoding)
+    with pytest.raises(NotebookFormatError, match="not saved as UTF-8") as caught:
+        read_cells(path)
+    assert str(path) in str(caught.value)

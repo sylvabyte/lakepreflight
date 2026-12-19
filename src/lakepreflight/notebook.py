@@ -23,7 +23,10 @@ def read_source(path: Path) -> str:
             f"{path} is a Jupyter notebook, which is not supported yet. {EXPORT_HINT}"
         )
     # "utf-8-sig" also drops the hidden marker (BOM) that some Windows editors add.
-    source = path.read_text(encoding="utf-8-sig")
+    try:
+        source = path.read_text(encoding="utf-8-sig")
+    except UnicodeDecodeError as error:
+        raise NotebookFormatError(f"{path} is not saved as UTF-8. {EXPORT_HINT}") from error
     if source.split("\n", 1)[0] != HEADER:
         raise NotebookFormatError(
             f'{path} is not a Databricks notebook: line 1 must be "{HEADER}". {EXPORT_HINT}'

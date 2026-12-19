@@ -368,3 +368,11 @@ def test_other_code_in_an_install_cell_is_not_lost(tmp_path: Path, line: str) ->
     path = write(tmp_path, HEADER + f"# MAGIC %pip install demo-package\n{line}\n")
     with pytest.raises(UnsupportedFeatureError, match="line 3: this cell mixes %pip"):
         read_cells(path)
+
+
+def test_unclosed_sql_comment_is_kept_for_spark_to_report(tmp_path: Path) -> None:
+    assert sql_cells(tmp_path, "SELECT 1;\nSELECT 2 /* never closed; SELECT 3") == [
+        Cell("SELECT 1", first_line=3, language="sql"),
+        Cell("SELECT 2 /* never closed; SELECT 3", first_line=4, language="sql"),
+    ]
+    assert len(sql_cells(tmp_path, "/* SELECT 1")) == 1

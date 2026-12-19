@@ -25,8 +25,11 @@ OTHER_MAGIC_FIX = "Rewrite the cell in Python or SQL."
 # Anything left unclosed runs to the end, so that Spark reports the real mistake.
 SQL_COMMENT_OR_QUOTE = re.compile(
     r"""
-    (?P<comment> --[^\n]* | /\*(?:/\*.*?\*/|.)*?(?:\*/|\Z) )  # allows one comment inside another
-    | \b[rR](?:'[^']*(?:'|\Z) | "[^"]*(?:"|\Z))               # raw string: backslash is ordinary
+    (?P<comment>
+        --[^\n]*
+        | /\*(?:/\*.*?\*/|.)*?(?:\*/|(?P<unclosed>\Z))  # allows one comment inside another
+    )
+    | \b[rR](?:'[^']*(?:'|\Z) | "[^"]*(?:"|\Z))         # raw string: backslash is ordinary
     | '(?:\\.|[^'\\])*(?:'|\Z)
     | "(?:\\.|[^"\\])*(?:"|\Z)
     | `[^`]*(?:`|\Z)
@@ -72,11 +75,14 @@ def magic_text(line: str) -> str | None:
 
 def split_sql(path: Path, sql: str, first_line: int) -> list[Cell]:
     """Return one cell per statement, because Spark runs only one at a time."""
+
     # The same text at the same length, with comments blanked and quoted text hidden,
     # so that every `;` still visible really ends a statement.
-    visible = SQL_COMMENT_OR_QUOTE.sub(
-        lambda match: (" " if match["comment"] else "x") * len(match[0]), sql
-    )
+    def hide(match: re.Match[str]) -> str:
+        is_comment = match["comment"] and match["unclosed"] is None
+        return (" " if is_comment else "x") * len(match[0])
+
+    visible = SQL_COMMENT_OR_QUOTE.sub(hide, sql)
     cells: list[Cell] = []
     position = 0
     for part in visible.split(";"):

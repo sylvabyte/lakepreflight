@@ -1,6 +1,7 @@
 """Read Databricks notebooks that were exported as `.py` source files."""
 
 import re
+import warnings
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -13,6 +14,7 @@ EXPORT_HINT = "Export the notebook from Databricks as a source file (.py)."
 TITLE = "# DBTITLE "
 MAGIC = "# MAGIC"
 MARKDOWN = ("%md", "%md-sandbox")
+INSTALL = ("%pip", "%restart_python")
 MAGIC_FIXES = {
     "%run": "Move the shared code into a Python module and import it.",
     "%sh": "Use Python's subprocess module instead.",
@@ -93,6 +95,18 @@ def split_sql(path: Path, sql: str, first_line: int) -> list[Cell]:
     return cells
 
 
+def belongs_to_install(code: list[str], index: int) -> bool:
+    """Say whether a line of a `%pip` cell can be skipped without losing any code."""
+    text = code[index].strip()
+    return (
+        text == ""
+        or text.startswith("#")
+        or text.split()[0] in INSTALL
+        or text == "dbutils.library.restartPython()"
+        or (index > 0 and code[index - 1].rstrip().endswith("\\"))  # continues the line above
+    )
+
+
 def read_cell(path: Path, block: list[str], first_line: int) -> list[Cell]:
     """Turn the lines of one notebook cell into the cells to run, which may be none."""
     code = [magic_text(line) or "" for line in block]
@@ -102,18 +116,27 @@ def read_cell(path: Path, block: list[str], first_line: int) -> list[Cell]:
         return [Cell("\n".join(block).rstrip(), first_line)]
 
     command = code[start].split()[0]
-    if command not in (*MARKDOWN, "%python", "%sql"):
+    if command not in (*MARKDOWN, *INSTALL, "%python", "%sql"):
         fix = MAGIC_FIXES.get(command, OTHER_MAGIC_FIX)
         raise UnsupportedFeatureError(
             f"{path}, line {first_line + start}: {command} is not supported. {fix}"
         )
     for number, line in enumerate(block, start=first_line):
-        if line.strip() and magic_text(line) is None:
+        is_code = line.strip() and magic_text(line) is None
+        if is_code or (command in INSTALL and not belongs_to_install(code, number - first_line)):
             raise UnsupportedFeatureError(
                 f"{path}, line {number}: this cell mixes {command} with ordinary code. "
                 "Put them in separate cells."
             )
     if command in MARKDOWN:
+        return []
+    if command in INSTALL:
+        # The command itself stays out of the message: it can contain a password.
+        warnings.warn(
+            f"{path}, line {first_line + start}: {command} was skipped. "
+            "Install the packages this notebook needs in your test environment.",
+            stacklevel=3,
+        )
         return []
     # Blank out the command but keep its line, so that line numbers stay right.
     code[start] = code[start].strip().removeprefix(command).lstrip()

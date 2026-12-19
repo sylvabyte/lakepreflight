@@ -323,3 +323,48 @@ def test_mixing_sql_with_ordinary_code_is_an_error(tmp_path: Path) -> None:
     path = write(tmp_path, HEADER + "# MAGIC %sql\n# MAGIC SELECT 1\nb = 2\n")
     with pytest.raises(UnsupportedFeatureError, match="line 4: this cell mixes %sql"):
         read_cells(path)
+
+
+@pytest.mark.parametrize("command", ["%pip install demo-package", "%restart_python"])
+def test_install_cells_are_skipped_with_a_warning(tmp_path: Path, command: str) -> None:
+    text = f"# DBTITLE 1,Setup\n# MAGIC {command}\n" + SEPARATOR + "a = 1\n"
+    path = write(tmp_path, HEADER + text)
+    with pytest.warns(UserWarning) as caught:
+        cells = read_cells(path)
+    assert cells == [Cell("a = 1", first_line=7)]
+    (warning,) = caught
+    message = str(warning.message)
+    assert message.startswith(f"{path}, line 3: {command.split()[0]} was skipped.")
+    assert "test environment" in message
+    assert warning.filename == __file__  # the caller, not a line inside LakePreflight
+
+
+def test_install_warning_does_not_repeat_the_command(tmp_path: Path) -> None:
+    # A private package index can have a password in its address.
+    command = "%pip install --index-url https://user:hunter2@example.com/simple demo-package"
+    with pytest.warns(UserWarning, match="%pip was skipped") as caught:
+        read_cells(write(tmp_path, HEADER + f"# MAGIC {command}\n"))
+    assert "hunter2" not in str(caught[0].message)
+
+
+def test_install_cell_may_hold_everything_that_belongs_to_installing(tmp_path: Path) -> None:
+    lines = [
+        "%pip install first-package \\",
+        "  second-package",
+        "# one more",
+        "",
+        "%pip install third-package",
+        "%restart_python",
+        "dbutils.library.restartPython()",
+    ]
+    text = "".join(f"# MAGIC {line}\n" for line in lines)
+    with pytest.warns(UserWarning) as caught:
+        assert read_cells(write(tmp_path, HEADER + text)) == []
+    assert len(caught) == 1
+
+
+@pytest.mark.parametrize("line", ["# MAGIC import demo", "import demo", "# MAGIC %sh ls"])
+def test_other_code_in_an_install_cell_is_not_lost(tmp_path: Path, line: str) -> None:
+    path = write(tmp_path, HEADER + f"# MAGIC %pip install demo-package\n{line}\n")
+    with pytest.raises(UnsupportedFeatureError, match="line 3: this cell mixes %pip"):
+        read_cells(path)

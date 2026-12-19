@@ -10,3 +10,4 @@ Before saving any output here, remove workspace names, user names, email address
 
 - Does a `# COMMAND ----------` line inside a multi-line string start a new cell? LakePreflight assumes it does.
 - What happens when one cell mixes a magic such as `%md` with ordinary Python code? LakePreflight raises an error.
+- Does ordinary code in the same cell as `%pip` run after the install? LakePreflight raises an error.

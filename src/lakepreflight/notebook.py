@@ -3,11 +3,19 @@
 from dataclasses import dataclass
 from pathlib import Path
 
-from lakepreflight.errors import NotebookFormatError
+from lakepreflight.errors import NotebookFormatError, UnsupportedFeatureError
 
 HEADER = "# Databricks notebook source"
 SEPARATOR = "# COMMAND ----------"
 EXPORT_HINT = "Export the notebook from Databricks as a source file (.py)."
+
+MAGIC = "# MAGIC"
+MAGIC_FIXES = {
+    "%run": "Move the shared code into a Python module and import it.",
+    "%sh": "Use Python's subprocess module instead.",
+    "%fs": "Use dbutils.fs instead.",
+}
+OTHER_MAGIC_FIX = "Rewrite the cell in Python or SQL."
 
 
 @dataclass(frozen=True)
@@ -34,6 +42,18 @@ def read_source(path: Path) -> str:
     return source
 
 
+def check_magic(path: Path, block: list[str], first_line: int) -> None:
+    """Raise if the cell uses a magic command."""
+    for number, line in enumerate(block, start=first_line):
+        words = line.removeprefix(MAGIC + " ").split()
+        if line.startswith(MAGIC + " ") and words and words[0].startswith("%"):
+            command = words[0]
+            fix = MAGIC_FIXES.get(command, OTHER_MAGIC_FIX)
+            raise UnsupportedFeatureError(
+                f"{path}, line {number}: {command} is not supported. {fix}"
+            )
+
+
 def read_cells(path: Path) -> list[Cell]:
     """Split the notebook into cells, leaving out blank ones."""
     cells: list[Cell] = []
@@ -45,6 +65,7 @@ def read_cells(path: Path) -> list[Cell]:
     for number, line in enumerate([*lines, SEPARATOR], start=2):
         if line.rstrip() == SEPARATOR:
             if block:
+                check_magic(path, block, first_line)
                 cells.append(Cell("\n".join(block).rstrip(), first_line))
             block = []
         elif block or line.strip():

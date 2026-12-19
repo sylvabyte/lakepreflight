@@ -2,7 +2,11 @@ from pathlib import Path
 
 import pytest
 
-from lakepreflight.errors import LakePreflightError, NotebookFormatError
+from lakepreflight.errors import (
+    LakePreflightError,
+    NotebookFormatError,
+    UnsupportedFeatureError,
+)
 from lakepreflight.notebook import Cell, read_cells, read_source
 
 HEADER = "# Databricks notebook source\n"
@@ -136,3 +140,41 @@ def test_file_that_is_not_utf8_is_an_error(tmp_path: Path, encoding: str) -> Non
     with pytest.raises(NotebookFormatError, match="not saved as UTF-8") as caught:
         read_cells(path)
     assert str(path) in str(caught.value)
+
+
+@pytest.mark.parametrize(
+    ("command", "fix"),
+    [
+        ("%run ./shared", "import it"),
+        ("%sh ls /tmp", "subprocess"),
+        ("%fs ls /tmp", "dbutils.fs"),
+        ("%scala val a = 1", "Python or SQL"),
+        ("%r a <- 1", "Python or SQL"),
+        ("%unknown", "Python or SQL"),
+        ("% ", "Python or SQL"),
+    ],
+)
+def test_unsupported_magic_is_an_error_that_says_what_to_do(
+    tmp_path: Path, command: str, fix: str
+) -> None:
+    path = write(tmp_path, HEADER + "a = 1\n" + SEPARATOR + f"# MAGIC {command}\n")
+    with pytest.raises(UnsupportedFeatureError) as caught:
+        read_cells(path)
+    message = str(caught.value)
+    assert message.startswith(f"{path}, line 6: {command.split()[0]} is not supported.")
+    assert fix in message
+
+
+def test_unsupported_magic_error_gives_the_line_of_the_magic(tmp_path: Path) -> None:
+    path = write(tmp_path, HEADER + "# DBTITLE 1,List files\n# MAGIC\n# MAGIC %sh\n# MAGIC ls\n")
+    with pytest.raises(UnsupportedFeatureError, match="line 4: %sh is"):
+        read_cells(path)
+
+
+def test_unsupported_error_can_be_caught_as_a_lakepreflight_error() -> None:
+    assert issubclass(UnsupportedFeatureError, LakePreflightError)
+
+
+def test_code_that_only_looks_like_a_magic_is_kept(tmp_path: Path) -> None:
+    code = "# MAGICAL %sh\na = '# MAGIC %sh'\nb = 7 %a"
+    assert read_cells(write(tmp_path, HEADER + code)) == [Cell(code, first_line=2)]

@@ -1,5 +1,6 @@
 """Read Databricks notebooks that were exported as `.py` source files."""
 
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -19,11 +20,25 @@ MAGIC_FIXES = {
 }
 OTHER_MAGIC_FIX = "Rewrite the cell in Python or SQL."
 
+# Anything left unclosed runs to the end, so that Spark reports the real mistake.
+SQL_COMMENT_OR_QUOTE = re.compile(
+    r"""
+    (?P<comment> --[^\n]* | /\*(?:/\*.*?\*/|.)*?(?:\*/|\Z) )  # allows one comment inside another
+    | \b[rR](?:'[^']*(?:'|\Z) | "[^"]*(?:"|\Z))               # raw string: backslash is ordinary
+    | '(?:\\.|[^'\\])*(?:'|\Z)
+    | "(?:\\.|[^"\\])*(?:"|\Z)
+    | `[^`]*(?:`|\Z)
+    """,
+    re.DOTALL | re.VERBOSE,
+)
+SQL_SCRIPT = re.compile(r"\s*(\w+\s*:\s*)?BEGIN\b", re.IGNORECASE)
+
 
 @dataclass(frozen=True)
 class Cell:
     source: str
     first_line: int  # position in the notebook file, counting from 1
+    language: str = "python"  # or "sql"
 
 
 def read_source(path: Path) -> str:
@@ -53,16 +68,41 @@ def magic_text(line: str) -> str | None:
     return None
 
 
-def read_cell(path: Path, block: list[str], first_line: int) -> Cell | None:
-    """Turn the lines of one cell into a `Cell`, or None if it has nothing to run."""
+def split_sql(path: Path, sql: str, first_line: int) -> list[Cell]:
+    """Return one cell per statement, because Spark runs only one at a time."""
+    # The same text at the same length, with comments blanked and quoted text hidden,
+    # so that every `;` still visible really ends a statement.
+    visible = SQL_COMMENT_OR_QUOTE.sub(
+        lambda match: (" " if match["comment"] else "x") * len(match[0]), sql
+    )
+    cells: list[Cell] = []
+    position = 0
+    for part in visible.split(";"):
+        start = position + len(part) - len(part.lstrip())
+        end = position + len(part.rstrip())
+        position += len(part) + 1
+        if not part.strip():
+            continue
+        line = first_line + sql.count("\n", 0, start)
+        if SQL_SCRIPT.match(part):
+            raise UnsupportedFeatureError(
+                f"{path}, line {line}: LakePreflight cannot run SQL scripts (BEGIN ... END) yet. "
+                "For now, run the statements separately, or move the logic to Python."
+            )
+        cells.append(Cell(sql[start:end], line, "sql"))
+    return cells
+
+
+def read_cell(path: Path, block: list[str], first_line: int) -> list[Cell]:
+    """Turn the lines of one notebook cell into the cells to run, which may be none."""
     code = [magic_text(line) or "" for line in block]
     # Only the first command counts: later ones are text inside that magic.
     start = next((i for i, text in enumerate(code) if text.lstrip().startswith("%")), None)
     if start is None:
-        return Cell("\n".join(block).rstrip(), first_line)
+        return [Cell("\n".join(block).rstrip(), first_line)]
 
     command = code[start].split()[0]
-    if command not in (*MARKDOWN, "%python"):
+    if command not in (*MARKDOWN, "%python", "%sql"):
         fix = MAGIC_FIXES.get(command, OTHER_MAGIC_FIX)
         raise UnsupportedFeatureError(
             f"{path}, line {first_line + start}: {command} is not supported. {fix}"
@@ -74,15 +114,17 @@ def read_cell(path: Path, block: list[str], first_line: int) -> Cell | None:
                 "Put them in separate cells."
             )
     if command in MARKDOWN:
-        return None
+        return []
     # Blank out the command but keep its line, so that line numbers stay right.
     code[start] = code[start].strip().removeprefix(command).lstrip()
     source = "\n".join(code).rstrip()
-    return Cell(source, first_line) if source else None
+    if command == "%sql":
+        return split_sql(path, source, first_line)
+    return [Cell(source, first_line)] if source else []
 
 
 def read_cells(path: Path) -> list[Cell]:
-    """Split the notebook into cells, leaving out those with nothing to run."""
+    """Split the notebook into cells to run, with one cell per SQL statement."""
     cells: list[Cell] = []
     block: list[str] = []
     first_line = 0
@@ -92,9 +134,7 @@ def read_cells(path: Path) -> list[Cell]:
     for number, line in enumerate([*lines, SEPARATOR], start=2):
         if line.rstrip() == SEPARATOR:
             if block:
-                cell = read_cell(path, block, first_line)
-                if cell:
-                    cells.append(cell)
+                cells.extend(read_cell(path, block, first_line))
             block = []
         elif block or (line.strip() and not line.startswith(TITLE)):
             if not block:

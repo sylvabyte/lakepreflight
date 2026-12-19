@@ -245,3 +245,81 @@ def test_mixing_a_magic_with_ordinary_code_is_an_error(tmp_path: Path, command: 
     assert message.startswith(f"{path}, line 4: ")
     assert f"mixes {command} with ordinary code" in message
     assert "separate cells" in message
+
+
+def sql_cells(folder: Path, sql: str) -> list[Cell]:
+    """Read a notebook with one `%sql` cell, whose SQL starts on line 3."""
+    lines = ["# MAGIC %sql", *(f"# MAGIC {line}" for line in sql.split("\n"))]
+    return read_cells(write(folder, HEADER + "\n".join(lines) + "\n"))
+
+
+def test_cells_are_python_unless_they_say_otherwise(tmp_path: Path) -> None:
+    assert read_cells(write(tmp_path, HEADER + "a = 1"))[0].language == "python"
+
+
+def test_sql_magic_is_unwrapped(tmp_path: Path) -> None:
+    sql = "SELECT store,\n  qty\n\nFROM orders"
+    assert sql_cells(tmp_path, sql) == [Cell(sql, first_line=3, language="sql")]
+
+
+def test_sql_on_the_same_line_as_the_magic_is_kept(tmp_path: Path) -> None:
+    path = write(tmp_path, HEADER + "# MAGIC %sql SELECT 1\n")
+    assert read_cells(path) == [Cell("SELECT 1", first_line=2, language="sql")]
+
+
+def test_each_sql_statement_becomes_a_cell_with_its_own_line(tmp_path: Path) -> None:
+    assert sql_cells(tmp_path, "SELECT 1; SELECT 2;\n\n-- the last one\nSELECT\n  3;\n") == [
+        Cell("SELECT 1", first_line=3, language="sql"),
+        Cell("SELECT 2", first_line=3, language="sql"),
+        Cell("SELECT\n  3", first_line=6, language="sql"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        pytest.param("SELECT 'a;b'", id="single quotes"),
+        pytest.param('SELECT "a;b"', id="double quotes"),
+        pytest.param("SELECT 1 AS `a;b`", id="backticks"),
+        pytest.param(r"SELECT 'it\'s;'", id="escaped quote"),
+        pytest.param("SELECT 'it''s;'", id="doubled quote"),
+        pytest.param(r"SELECT r'C:\', ';'", id="raw string ending in a backslash"),
+        pytest.param("SELECT 'a\n;\nb'", id="string over several lines"),
+        pytest.param("SELECT '--', ';'", id="comment marker in a string"),
+        pytest.param("SELECT 1 -- a;b's\n+ 1", id="line comment"),
+        pytest.param("SELECT /* a;b's\n; */ 1", id="block comment"),
+        pytest.param("SELECT /* a /* b */ ; */ 1", id="nested block comment"),
+        pytest.param("SELECT 'never closed; SELECT 2", id="unclosed quote"),
+    ],
+)
+def test_semicolons_in_quotes_and_comments_do_not_split(tmp_path: Path, sql: str) -> None:
+    assert sql_cells(tmp_path, sql) == [Cell(sql, first_line=3, language="sql")]
+
+
+@pytest.mark.parametrize("sql", ["", ";;", "-- SELECT 1;", "/* SELECT 1; */ ;"])
+def test_sql_with_nothing_to_run_gives_no_cell(tmp_path: Path, sql: str) -> None:
+    assert sql_cells(tmp_path, sql) == []
+
+
+@pytest.mark.parametrize("begin", ["BEGIN", "begin", "BEGIN ATOMIC", "totals: BEGIN"])
+def test_sql_script_is_an_error_that_says_what_to_do(tmp_path: Path, begin: str) -> None:
+    with pytest.raises(UnsupportedFeatureError) as caught:
+        sql_cells(tmp_path, f"SELECT 1;\n-- a script\n{begin}\n  SELECT 2;\nEND")
+    message = str(caught.value)
+    assert message.startswith(f"{tmp_path / 'orders.py'}, line 5: ")
+    assert "LakePreflight cannot run SQL scripts (BEGIN ... END) yet" in message
+    assert "separately" in message
+
+
+@pytest.mark.parametrize(
+    "sql",
+    ["SELECT CASE WHEN qty > 1 THEN 1 END FROM orders", "SELECT 1 AS begin", "-- BEGIN\nSELECT 1"],
+)
+def test_ordinary_sql_is_not_mistaken_for_a_script(tmp_path: Path, sql: str) -> None:
+    assert len(sql_cells(tmp_path, sql)) == 1
+
+
+def test_mixing_sql_with_ordinary_code_is_an_error(tmp_path: Path) -> None:
+    path = write(tmp_path, HEADER + "# MAGIC %sql\n# MAGIC SELECT 1\nb = 2\n")
+    with pytest.raises(UnsupportedFeatureError, match="line 4: this cell mixes %sql"):
+        read_cells(path)

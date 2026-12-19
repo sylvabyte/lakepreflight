@@ -9,7 +9,9 @@ HEADER = "# Databricks notebook source"
 SEPARATOR = "# COMMAND ----------"
 EXPORT_HINT = "Export the notebook from Databricks as a source file (.py)."
 
+TITLE = "# DBTITLE "
 MAGIC = "# MAGIC"
+MARKDOWN = ("%md", "%md-sandbox")
 MAGIC_FIXES = {
     "%run": "Move the shared code into a Python module and import it.",
     "%sh": "Use Python's subprocess module instead.",
@@ -42,20 +44,45 @@ def read_source(path: Path) -> str:
     return source
 
 
-def check_magic(path: Path, block: list[str], first_line: int) -> None:
-    """Raise if the cell uses a magic command."""
+def magic_text(line: str) -> str | None:
+    """Return what follows `# MAGIC`, or None if the line is not part of a magic."""
+    if line.rstrip() == MAGIC:
+        return ""
+    if line.startswith(MAGIC + " "):
+        return line.removeprefix(MAGIC + " ")
+    return None
+
+
+def read_cell(path: Path, block: list[str], first_line: int) -> Cell | None:
+    """Turn the lines of one cell into a `Cell`, or None if it has nothing to run."""
+    code = [magic_text(line) or "" for line in block]
+    # Only the first command counts: later ones are text inside that magic.
+    start = next((i for i, text in enumerate(code) if text.lstrip().startswith("%")), None)
+    if start is None:
+        return Cell("\n".join(block).rstrip(), first_line)
+
+    command = code[start].split()[0]
+    if command not in (*MARKDOWN, "%python"):
+        fix = MAGIC_FIXES.get(command, OTHER_MAGIC_FIX)
+        raise UnsupportedFeatureError(
+            f"{path}, line {first_line + start}: {command} is not supported. {fix}"
+        )
     for number, line in enumerate(block, start=first_line):
-        words = line.removeprefix(MAGIC + " ").split()
-        if line.startswith(MAGIC + " ") and words and words[0].startswith("%"):
-            command = words[0]
-            fix = MAGIC_FIXES.get(command, OTHER_MAGIC_FIX)
+        if line.strip() and magic_text(line) is None:
             raise UnsupportedFeatureError(
-                f"{path}, line {number}: {command} is not supported. {fix}"
+                f"{path}, line {number}: this cell mixes {command} with ordinary code. "
+                "Put them in separate cells."
             )
+    if command in MARKDOWN:
+        return None
+    # Blank out the command but keep its line, so that line numbers stay right.
+    code[start] = code[start].strip().removeprefix(command).lstrip()
+    source = "\n".join(code).rstrip()
+    return Cell(source, first_line) if source else None
 
 
 def read_cells(path: Path) -> list[Cell]:
-    """Split the notebook into cells, leaving out blank ones."""
+    """Split the notebook into cells, leaving out those with nothing to run."""
     cells: list[Cell] = []
     block: list[str] = []
     first_line = 0
@@ -65,10 +92,11 @@ def read_cells(path: Path) -> list[Cell]:
     for number, line in enumerate([*lines, SEPARATOR], start=2):
         if line.rstrip() == SEPARATOR:
             if block:
-                check_magic(path, block, first_line)
-                cells.append(Cell("\n".join(block).rstrip(), first_line))
+                cell = read_cell(path, block, first_line)
+                if cell:
+                    cells.append(cell)
             block = []
-        elif block or line.strip():
+        elif block or (line.strip() and not line.startswith(TITLE)):
             if not block:
                 first_line = number
             block.append(line)

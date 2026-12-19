@@ -178,3 +178,70 @@ def test_unsupported_error_can_be_caught_as_a_lakepreflight_error() -> None:
 def test_code_that_only_looks_like_a_magic_is_kept(tmp_path: Path) -> None:
     code = "# MAGICAL %sh\na = '# MAGIC %sh'\nb = 7 %a"
     assert read_cells(write(tmp_path, HEADER + code)) == [Cell(code, first_line=2)]
+
+
+@pytest.mark.parametrize("command", ["%md", "%md-sandbox"])
+def test_markdown_cells_are_dropped(tmp_path: Path, command: str) -> None:
+    text = f"# MAGIC {command}\n# MAGIC # Daily sales\n\n# MAGIC %sh is only text here\n"
+    path = write(tmp_path, HEADER + text + SEPARATOR + "a = 1\n")
+    assert read_cells(path) == [Cell("a = 1", first_line=9)]
+
+
+def test_markdown_on_the_same_line_as_the_magic_is_dropped(tmp_path: Path) -> None:
+    assert read_cells(write(tmp_path, HEADER + "# MAGIC %md # Daily sales\n")) == []
+
+
+def test_titles_are_dropped_without_shifting_line_numbers(tmp_path: Path) -> None:
+    path = write(tmp_path, HEADER + "# DBTITLE 1,Load orders\na = 1\n")
+    assert read_cells(path) == [Cell("a = 1", first_line=3)]
+
+
+def test_title_above_a_magic_is_not_mixed_code(tmp_path: Path) -> None:
+    text = "# DBTITLE 1,Notes\n# MAGIC %md\n# MAGIC Some notes\n"
+    assert read_cells(write(tmp_path, HEADER + text)) == []
+
+
+def test_title_alone_gives_no_cell(tmp_path: Path) -> None:
+    assert read_cells(write(tmp_path, HEADER + "# DBTITLE 1,Nothing here\n")) == []
+
+
+def test_python_magic_is_unwrapped_with_its_indentation(tmp_path: Path) -> None:
+    text = "# MAGIC %python\n# MAGIC def total():\n# MAGIC\n# MAGIC     return 1\n"
+    # The magic's own line stays as a blank one, so later lines keep their numbers.
+    expected = Cell("\ndef total():\n\n    return 1", first_line=2)
+    assert read_cells(write(tmp_path, HEADER + text)) == [expected]
+
+
+def test_python_on_the_same_line_as_the_magic_is_kept(tmp_path: Path) -> None:
+    path = write(tmp_path, HEADER + "# MAGIC %python a = 1\n# MAGIC b = 2\n")
+    assert read_cells(path) == [Cell("a = 1\nb = 2", first_line=2)]
+
+
+def test_python_magic_without_code_gives_no_cell(tmp_path: Path) -> None:
+    assert read_cells(write(tmp_path, HEADER + "# MAGIC %python\n")) == []
+
+
+def test_errors_inside_a_python_magic_point_at_the_notebook_line(tmp_path: Path) -> None:
+    text = (
+        HEADER
+        + "a = 1\n"
+        + SEPARATOR
+        + "# MAGIC %python\n# MAGIC b = 2\n# MAGIC raise ValueError\n"
+    )
+    path = write(tmp_path, text)
+    cell = read_cells(path)[1]
+    code = compile("\n" * (cell.first_line - 1) + cell.source, str(path), "exec")
+    with pytest.raises(ValueError) as caught:
+        exec(code)
+    assert caught.traceback[-1].lineno + 1 == 8
+
+
+@pytest.mark.parametrize("command", ["%md", "%python"])
+def test_mixing_a_magic_with_ordinary_code_is_an_error(tmp_path: Path, command: str) -> None:
+    path = write(tmp_path, HEADER + f"# MAGIC {command}\n# MAGIC a\nb = 2\n")
+    with pytest.raises(UnsupportedFeatureError) as caught:
+        read_cells(path)
+    message = str(caught.value)
+    assert message.startswith(f"{path}, line 4: ")
+    assert f"mixes {command} with ordinary code" in message
+    assert "separate cells" in message

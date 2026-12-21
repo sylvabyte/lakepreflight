@@ -18,3 +18,5 @@ Before saving any output here, remove workspace names, user names, email address
 - Can a `dropdown` or `multiselect` have a default or a job parameter outside its choices, and can a `multiselect` be empty? LakePreflight raises an error.
 - Can a `combobox` have a default outside its choices? LakePreflight allows it.
 - Do widget defaults and choices that are not strings fail? LakePreflight raises an error.
+- Are secret scope names and keys case-sensitive? LakePreflight treats them as case-sensitive.
+- Do `dbutils.secrets.list` and `listScopes` return objects with `key` and `name`? LakePreflight returns such objects.

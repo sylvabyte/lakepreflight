@@ -3,6 +3,7 @@
 from collections.abc import Mapping
 
 from lakepreflight.dbutils.base import Part
+from lakepreflight.dbutils.library import Library
 from lakepreflight.dbutils.notebook import Notebook
 from lakepreflight.dbutils.secrets import Secrets
 from lakepreflight.dbutils.widgets import Widgets
@@ -20,3 +21,4 @@ class DBUtils(Part):
         self.widgets = Widgets(widgets or {})
         self.secrets = Secrets(secrets or {})
         self.notebook = Notebook()
+        self.library = Library()

@@ -1,7 +1,13 @@
 """Local stand-ins for the `dbutils` object that Databricks gives to notebooks."""
 
+from collections.abc import Mapping
+
 from lakepreflight.dbutils.base import Part
+from lakepreflight.dbutils.widgets import Widgets
 
 
 class DBUtils(Part):
     """The object that a notebook sees as `dbutils`."""
+
+    def __init__(self, *, widgets: Mapping[str, str] | None = None) -> None:
+        self.widgets = Widgets(widgets or {})

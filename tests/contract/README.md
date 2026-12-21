@@ -11,3 +11,10 @@ Before saving any output here, remove workspace names, user names, email address
 - Does a `# COMMAND ----------` line inside a multi-line string start a new cell? LakePreflight assumes it does.
 - What happens when one cell mixes a magic such as `%md` with ordinary Python code? LakePreflight raises an error.
 - Does ordinary code in the same cell as `%pip` run after the install? LakePreflight raises an error.
+- Does `dbutils.widgets.get` return a job parameter that the notebook never defined as a widget? LakePreflight returns it.
+- After `dbutils.widgets.remove`, does a job parameter come back when the widget is defined again? LakePreflight brings it back.
+- Does defining a widget again with another default keep its current value? LakePreflight keeps it.
+- Does removing a widget that does not exist fail? LakePreflight raises an error.
+- Can a `dropdown` or `multiselect` have a default or a job parameter outside its choices, and can a `multiselect` be empty? LakePreflight raises an error.
+- Can a `combobox` have a default outside its choices? LakePreflight allows it.
+- Do widget defaults and choices that are not strings fail? LakePreflight raises an error.

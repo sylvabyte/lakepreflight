@@ -11,3 +11,7 @@ class NotebookFormatError(LakePreflightError):
 
 class UnsupportedFeatureError(LakePreflightError):
     """The notebook uses a Databricks feature that LakePreflight cannot run."""
+
+
+class WidgetError(LakePreflightError):
+    """A widget does not exist, or was given a value it cannot have."""

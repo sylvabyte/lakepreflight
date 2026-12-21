@@ -13,7 +13,8 @@ Before saving any output here, remove workspace names, user names, email address
 - Does ordinary code in the same cell as `%pip` run after the install? LakePreflight raises an error.
 - Does `dbutils.widgets.get` return a job parameter that the notebook never defined as a widget? LakePreflight returns it.
 - After `dbutils.widgets.remove`, does a job parameter come back when the widget is defined again? LakePreflight brings it back.
-- Does defining a widget again with another default keep its current value? LakePreflight keeps it.
+- Defining a `text` widget again with another default uses the new default (seen once, by hand). Do `dropdown`, `combobox` and `multiselect` do the same? LakePreflight assumes they do.
+- Does a job parameter, or a value typed into the widget, survive defining the widget again with another default? LakePreflight keeps the value from the test.
 - Does removing a widget that does not exist fail? LakePreflight raises an error.
 - Can a `dropdown` or `multiselect` have a default or a job parameter outside its choices, and can a `multiselect` be empty? LakePreflight raises an error.
 - Can a `combobox` have a default outside its choices? LakePreflight allows it.
@@ -22,3 +23,4 @@ Before saving any output here, remove workspace names, user names, email address
 - Do `dbutils.secrets.list` and `listScopes` return objects with `key` and `name`? LakePreflight returns such objects.
 - Does `except Exception` or a bare `except:` around `dbutils.notebook.exit` catch the exit? In LakePreflight only the bare `except:` does.
 - Does `dbutils.notebook.exit` accept a value that is not a string, or no value? LakePreflight raises an error.
+- Does code after `dbutils.library.restartPython()` in the same cell still run? LakePreflight runs it.

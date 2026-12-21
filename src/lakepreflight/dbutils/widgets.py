@@ -38,8 +38,8 @@ class Widgets(Part):
 
     def text(self, name: str, defaultValue: str, label: str | None = None) -> None:
         check_string(name, defaultValue)
-        # Defining a widget again keeps the value it already has.
-        self._values.setdefault(name, self._supplied.get(name, defaultValue))
+        # Defining a widget again replaces its default, as Databricks does.
+        self._values[name] = self._supplied.get(name, defaultValue)
 
     def dropdown(
         self, name: str, defaultValue: str, choices: Sequence[str], label: str | None = None
@@ -87,8 +87,7 @@ class Widgets(Part):
         check_string(name, default)
         if not free_text:
             check_choice(name, default, choices, several)
-            value = self._values.get(name, self._supplied.get(name, default))
-            check_choice(name, value, choices, several)
+            check_choice(name, self._supplied.get(name, default), choices, several)
         self.text(name, default)
 
     def _check_defined(self, name: str) -> None:

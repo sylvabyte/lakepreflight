@@ -46,11 +46,26 @@ def test_value_from_the_test_needs_no_definition_in_the_notebook() -> None:
     assert DBUtils(widgets={"run_date": "2026-12-05"}).widgets.get("run_date") == "2026-12-05"
 
 
-def test_defining_a_widget_again_keeps_its_value() -> None:
+def test_defining_a_widget_again_uses_the_new_default() -> None:
     widgets = DBUtils().widgets
     widgets.text("store", "north")
     widgets.text("store", "south")
-    assert widgets.get("store") == "north"
+    assert widgets.get("store") == "south"
+
+
+@pytest.mark.parametrize("kind", WITH_CHOICES)
+def test_defining_a_widget_again_uses_the_new_default_and_choices(kind: str) -> None:
+    widgets = DBUtils().widgets
+    getattr(widgets, kind)("store", "north", ["north", "south"])
+    getattr(widgets, kind)("store", "west", ["west", "east"])
+    assert widgets.get("store") == "west"
+
+
+def test_value_from_the_test_still_wins_when_a_widget_is_defined_again() -> None:
+    widgets = DBUtils(widgets={"store": "east"}).widgets
+    widgets.text("store", "north")
+    widgets.text("store", "south")
+    assert widgets.get("store") == "east"
 
 
 def test_multiselect_value_can_hold_several_choices() -> None:

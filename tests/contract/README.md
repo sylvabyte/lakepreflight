@@ -20,3 +20,5 @@ Before saving any output here, remove workspace names, user names, email address
 - Do widget defaults and choices that are not strings fail? LakePreflight raises an error.
 - Are secret scope names and keys case-sensitive? LakePreflight treats them as case-sensitive.
 - Do `dbutils.secrets.list` and `listScopes` return objects with `key` and `name`? LakePreflight returns such objects.
+- Does `except Exception` or a bare `except:` around `dbutils.notebook.exit` catch the exit? In LakePreflight only the bare `except:` does.
+- Does `dbutils.notebook.exit` accept a value that is not a string, or no value? LakePreflight raises an error.

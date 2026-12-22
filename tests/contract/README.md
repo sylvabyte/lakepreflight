@@ -24,3 +24,13 @@ Before saving any output here, remove workspace names, user names, email address
 - Does `except Exception` or a bare `except:` around `dbutils.notebook.exit` catch the exit? In LakePreflight only the bare `except:` does.
 - Does `dbutils.notebook.exit` accept a value that is not a string, or no value? LakePreflight raises an error.
 - Does code after `dbutils.library.restartPython()` in the same cell still run? LakePreflight runs it.
+- Does a path without a scheme, such as `/tmp/orders.csv`, mean DBFS in `spark.read` and `dbutils.fs`, or the driver's local disk? LakePreflight reads it from the local disk, and refuses to write to it unless it is mapped.
+- Does `dbutils.fs.ls` end folder names and paths in `/`, give folders a size of 0, give `modificationTime` in milliseconds, and return just the file when given a file? LakePreflight does all four.
+- Do `dbutils.fs.cp`, `mv`, `rm`, `mkdirs` and `put` return `True`? LakePreflight returns `True`.
+- Do `dbutils.fs.cp`, `mv` and `rm` refuse a folder without `recurse=True`, even an empty one? LakePreflight raises an error.
+- Does `dbutils.fs.rm` of a missing path fail, or return `False`? LakePreflight raises an error.
+- Does `dbutils.fs.cp` or `mv` of a file onto an existing folder put the file inside that folder? LakePreflight raises an error. Copying over an existing file replaces it.
+- Does `dbutils.fs.cp` with `recurse=True` onto an existing folder merge the two? LakePreflight merges them.
+- Does `dbutils.fs.put` create missing parent folders? LakePreflight creates them.
+- Does `dbutils.fs.head` read 65,536 bytes by default, and what does it do with a character cut in half at the end? LakePreflight shows a replacement mark.
+- Does the error for a missing path contain `java.io.FileNotFoundException`? LakePreflight's message does.

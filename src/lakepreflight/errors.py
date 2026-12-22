@@ -30,3 +30,11 @@ class NotebookExit(BaseException):
     def __init__(self, value: str) -> None:
         super().__init__(value)
         self.value = value
+
+
+class PathMappingError(LakePreflightError):
+    """A path has no local mapping, or a write would land somewhere it must not."""
+
+
+class FileSystemError(LakePreflightError):
+    """A `dbutils.fs` call cannot be done, for example because a file does not exist."""

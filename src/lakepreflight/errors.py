@@ -30,3 +30,7 @@ class NotebookExit(BaseException):
     def __init__(self, value: str) -> None:
         super().__init__(value)
         self.value = value
+
+
+class PathMappingError(LakePreflightError):
+    """A path has no local mapping, or a write would land somewhere it must not."""

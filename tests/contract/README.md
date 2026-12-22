@@ -24,3 +24,4 @@ Before saving any output here, remove workspace names, user names, email address
 - Does `except Exception` or a bare `except:` around `dbutils.notebook.exit` catch the exit? In LakePreflight only the bare `except:` does.
 - Does `dbutils.notebook.exit` accept a value that is not a string, or no value? LakePreflight raises an error.
 - Does code after `dbutils.library.restartPython()` in the same cell still run? LakePreflight runs it.
+- Does a path without a scheme, such as `/tmp/orders.csv`, mean DBFS in `spark.read` and `dbutils.fs`, or the driver's local disk? LakePreflight reads it from the local disk, and refuses to write to it unless it is mapped.

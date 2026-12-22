@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from lakepreflight.errors import LakePreflightError, PathMappingError
-from lakepreflight.paths import PathMap
+from lakepreflight.errors import LakePreflightError, PathMappingError, UnsupportedFeatureError
+from lakepreflight.paths import PathMap, check_sql_paths
 
 RAW = "abfss://raw@acct.dfs.core.windows.net"
 
@@ -179,3 +179,54 @@ def test_import_does_not_load_pyspark() -> None:
     code = "import sys, lakepreflight.paths; sys.exit('pyspark' in sys.modules)"
     result = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
     assert result.returncode == 0, result.stderr or "importing lakepreflight.paths loaded pyspark"
+
+
+@pytest.mark.parametrize(
+    ("sql", "path"),
+    [
+        ("SELECT * FROM csv.`abfss://raw@acct/orders`", "abfss://raw@acct/orders"),
+        ("SELECT * FROM parquet.`/tmp/orders`", "/tmp/orders"),
+        ("SELECT * FROM DELTA . `dbfs:/orders`", "dbfs:/orders"),
+        ("SELECT * FROM json.`orders.json` JOIN text.`notes.txt`", "orders.json"),
+        ("SELECT * FROM binaryFile.`/Volumes/main/raw/files`", "/Volumes/main/raw/files"),
+        ("CREATE TABLE t (n INT) LOCATION 'abfss://gold@acct/t'", "abfss://gold@acct/t"),
+        ('CREATE TABLE t USING csv location "/mnt/raw/t"', "/mnt/raw/t"),
+        ("CREATE TABLE t USING csv OPTIONS (header 'true', path 's3://b/t')", "s3://b/t"),
+        ("CREATE TABLE t USING csv OPTIONS (path = 's3://b/t')", "s3://b/t"),
+        ("SELECT * FROM read_files('abfss://raw@acct/orders')", "abfss://raw@acct/orders"),
+        ("SELECT * FROM cloud_files(\"/mnt/raw\", 'csv')", "/mnt/raw"),
+        (
+            "COPY INTO orders FROM 'abfss://raw@acct/orders' FILEFORMAT = CSV",
+            "abfss://raw@acct/orders",
+        ),
+        ("INSERT OVERWRITE DIRECTORY '/tmp/out' USING csv SELECT 1", "/tmp/out"),
+        ("LOAD DATA INPATH '/tmp/orders.csv' INTO TABLE orders", "/tmp/orders.csv"),
+        (r"SELECT * FROM read_files(r'C:\data')", r"C:\data"),
+    ],
+)
+def test_path_inside_sql_text_is_an_error_that_says_what_to_do(sql: str, path: str) -> None:
+    with pytest.raises(UnsupportedFeatureError) as caught:
+        check_sql_paths(sql)
+    message = str(caught.value)
+    assert f"SQL uses the path {path!r}" in message
+    assert "cannot redirect" in message
+    assert "spark.read" in message
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "SELECT * FROM `sales`.`orders`",
+        "SELECT * FROM orders.`a/b`",  # a column with / in its name, not a path
+        "SELECT qty / price AS `qty/price` FROM orders",
+        "SELECT 'abfss://raw@acct/orders' AS source",
+        "SELECT * FROM orders WHERE location = 'north' AND path = '/tmp'",
+        "SELECT 'LOCATION', \"read_files('x')\" FROM orders",
+        "-- SELECT * FROM csv.`abfss://raw@acct/orders`\nSELECT 1",
+        "SELECT /* LOCATION 'abfss://gold@acct/t' */ 1",
+        "SELECT * FROM csv_orders",
+        "CREATE TABLE t USING csv OPTIONS (header 'true')",
+    ],
+)
+def test_sql_without_paths_is_fine(sql: str) -> None:
+    check_sql_paths(sql)

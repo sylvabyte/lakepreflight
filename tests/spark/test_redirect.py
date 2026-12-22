@@ -20,6 +20,7 @@ PATCHED = [
     *((DataFrameWriter, name) for name in [*FORMATS, "save", "option", "options"]),
     *((DataStreamReader, name) for name in [*FORMATS, "load", "table"]),
     *((DataStreamWriter, name) for name in ["start", "toTable"]),
+    (SparkSession, "sql"),
 ]
 
 
@@ -190,6 +191,23 @@ def test_streaming_is_an_error_that_says_what_to_do(
         stream(spark, rate)
     assert "Streaming is not supported" in str(caught.value)
     assert "spark.read" in str(caught.value)
+
+
+def test_paths_inside_sql_text_are_an_error(spark: SparkSession, paths: PathMap) -> None:
+    query = f"SELECT * FROM csv.`{RAW}/orders.csv`"
+    with redirect_paths(paths):
+        with pytest.raises(UnsupportedFeatureError, match="cannot redirect"):
+            spark.sql(query)
+        with pytest.raises(UnsupportedFeatureError, match="cannot redirect"):
+            spark.newSession().sql(sqlQuery=query)  # each run gets its own session
+
+
+def test_ordinary_sql_still_works(spark: SparkSession, paths: PathMap) -> None:
+    with redirect_paths(paths):
+        spark.read.csv(f"{RAW}/orders.csv", header=True).createOrReplaceTempView("lp_orders")
+        total = spark.sql("SELECT SUM(qty) AS total FROM lp_orders").collect()[0].total
+        assert total == 5
+        assert spark.sql("SELECT {n} AS n", n=7).collect()[0].n == 7  # arguments still pass through
 
 
 # Putting everything back

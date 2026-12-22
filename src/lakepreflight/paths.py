@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, NoReturn
 
 from lakepreflight.errors import PathMappingError, SessionError, UnsupportedFeatureError
+from lakepreflight.notebook import SQL_COMMENT_OR_QUOTE
 
 SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")  # such as abfss:// or s3://
 CLOUD_ROOTS = ("dbfs:", "/Volumes", "/mnt")
@@ -177,6 +178,19 @@ def mapping_options(original: Method, paths: PathMap, *, write: bool) -> Method:
     return method
 
 
+def checking_sql(original: Method) -> Method:
+    """Wrap `spark.sql`, so that SQL from Python cells and from %sql cells is checked."""
+
+    @functools.wraps(original)
+    def method(self: object, *args: object, **kwargs: object) -> Any:
+        query = args[0] if args else kwargs.get("sqlQuery")
+        if isinstance(query, str):
+            check_sql_paths(query)
+        return original(self, *args, **kwargs)
+
+    return method
+
+
 def refusing_stream(name: str) -> Method:
     def method(self: object, *args: object, **kwargs: object) -> NoReturn:
         raise UnsupportedFeatureError(
@@ -189,7 +203,8 @@ def refusing_stream(name: str) -> Method:
 
 @contextmanager
 def redirect_paths(paths: PathMap) -> Iterator[None]:
-    """Send every path given to Spark's readers and writers through `paths`.
+    """Send every path given to Spark's readers and writers through `paths`, and refuse
+    paths written inside SQL text and streaming, which cannot be redirected.
 
     The patch changes Spark's classes for the whole process, so only one notebook can run
     at a time. The original methods are always put back, even after an error.
@@ -202,6 +217,7 @@ def redirect_paths(paths: PathMap) -> Iterator[None]:
         )
     # Imported here, so that importing LakePreflight does not load PySpark.
     from pyspark.sql.readwriter import DataFrameReader, DataFrameWriter
+    from pyspark.sql.session import SparkSession
     from pyspark.sql.streaming.readwriter import DataStreamReader, DataStreamWriter
 
     new: list[tuple[type, str, Method]] = []
@@ -224,6 +240,8 @@ def redirect_paths(paths: PathMap) -> Iterator[None]:
     new += [
         (DataStreamWriter, name, refusing_stream(f"writeStream.{name}")) for name in STREAM_WRITERS
     ]
+    # Sessions made with spark.newSession() share this class, so they are checked too.
+    new.append((SparkSession, "sql", checking_sql(SparkSession.sql)))
 
     saved = [(owner, name, owner.__dict__.get(name, _MISSING)) for owner, name, _ in new]
     _redirecting = True
@@ -238,3 +256,47 @@ def redirect_paths(paths: PathMap) -> Iterator[None]:
             else:
                 setattr(owner, name, original)
         _redirecting = False
+
+
+# SQL that reads or writes a path itself, which the reader/writer patch cannot see:
+# a path in backticks after a file format, such as csv.`abfss://...`, and a quoted path
+# after the words below. Only the end of the text before each quote is searched,
+# so that long SQL stays fast.
+SQL_FILE_FORMAT = re.compile(
+    r"\b(?:csv|json|parquet|orc|text|delta|avro|binaryFile|xml)\s*\.\s*$", re.IGNORECASE
+)
+SQL_PATH_KEYWORD = re.compile(
+    r"""
+    (?: \b(?:LOCATION|INPATH|DIRECTORY)
+      | \b(?:read_files|cloud_files)\s*\(
+      | \bCOPY\s+INTO\b[^;]*?\bFROM
+      | \bOPTIONS\s*\([^)]*\bpath\s*=?       # OPTIONS (path '...')
+    )\s*$
+    """,
+    re.IGNORECASE | re.VERBOSE,
+)
+LOOK_BACK = 1000
+
+
+def check_sql_paths(sql: str) -> None:
+    """Raise if the SQL reads or writes a path, because such a path cannot be redirected."""
+
+    def hide(match: re.Match[str]) -> str:
+        return (" " if match["comment"] else "x") * len(match[0])
+
+    visible = SQL_COMMENT_OR_QUOTE.sub(hide, sql)  # comments blanked and quoted text hidden
+    for match in SQL_COMMENT_OR_QUOTE.finditer(sql):
+        if match["comment"]:
+            continue
+        before = visible[max(0, match.start() - LOOK_BACK) : match.start()]
+        token = match[0]
+        rule = SQL_FILE_FORMAT if token.startswith("`") else SQL_PATH_KEYWORD
+        if rule.search(before):
+            token = token[1:] if token[0] in "rR" else token  # a raw string, r'...'
+            path = token[1:-1] if len(token) > 1 and token[-1] == token[0] else token[1:]
+            raise UnsupportedFeatureError(
+                f"SQL uses the path {path!r}, which LakePreflight cannot redirect. Read it "
+                f"with spark.read into a temp view first, for example spark.read.parquet("
+                f"{path!r}).createOrReplaceTempView('data'), or write it with df.write, "
+                "so that the path is mapped."
+            )

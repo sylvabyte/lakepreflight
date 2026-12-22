@@ -1,30 +1,19 @@
 """Check that this machine can run Spark at all, before testing anything built on it."""
 
-import sys
-from collections.abc import Iterator
-
 import pyspark
 import pytest
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 
+from lakepreflight.session import shared_session
+
 pytestmark = pytest.mark.spark
 
 
-@pytest.fixture(scope="module")
-def spark() -> Iterator[SparkSession]:
-    with pytest.MonkeyPatch.context() as patch:
-        # Otherwise Spark starts its workers with whichever `python3` is first on the PATH.
-        patch.setenv("PYSPARK_PYTHON", sys.executable)
-        session = (
-            SparkSession.builder.master("local[1]")
-            .appName("lakepreflight-smoke")
-            .config("spark.ui.enabled", "false")
-            .config("spark.sql.shuffle.partitions", "1")
-            .getOrCreate()
-        )
-        yield session
-        session.stop()
+@pytest.fixture
+def spark() -> SparkSession:
+    # The session that LakePreflight gives notebooks, so its settings are checked too.
+    return shared_session()
 
 
 def test_python_and_java_sides_are_the_same_version(spark: SparkSession) -> None:

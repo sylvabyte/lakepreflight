@@ -34,3 +34,4 @@ Before saving any output here, remove workspace names, user names, email address
 - Does `dbutils.fs.put` create missing parent folders? LakePreflight creates them.
 - Does `dbutils.fs.head` read 65,536 bytes by default, and what does it do with a character cut in half at the end? LakePreflight shows a replacement mark.
 - Does the error for a missing path contain `java.io.FileNotFoundException`? LakePreflight's message does.
+- Is `spark.sql.session.timeZone` UTC by default on Databricks, for serverless compute and for clusters? LakePreflight uses UTC.

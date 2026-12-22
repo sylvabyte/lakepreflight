@@ -38,3 +38,7 @@ class PathMappingError(LakePreflightError):
 
 class FileSystemError(LakePreflightError):
     """A `dbutils.fs` call cannot be done, for example because a file does not exist."""
+
+
+class SessionError(LakePreflightError):
+    """The local Spark session cannot be used safely, for example because of where it writes."""

@@ -1,11 +1,14 @@
 """Turn the cloud paths a notebook uses into local paths that a test chooses."""
 
+import functools
 import os
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Any, NoReturn
 
-from lakepreflight.errors import PathMappingError
+from lakepreflight.errors import PathMappingError, SessionError, UnsupportedFeatureError
 
 SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")  # such as abfss:// or s3://
 CLOUD_ROOTS = ("dbfs:", "/Volumes", "/mnt")
@@ -103,3 +106,135 @@ class PathMap:
                 f"{text!r}: a notebook may write only inside a mapped folder. {SAFE_PLACE}, "
                 f"for example paths={{{text!r}: tmp_path / 'out'}}."
             )
+
+
+# The reader and writer methods that take paths. Their signatures are the same in
+# PySpark 3.5, 4.0 and 4.1.
+FORMATS = ("csv", "json", "orc", "parquet", "text")
+READERS = (*FORMATS, "load")
+WRITERS = (*FORMATS, "save")
+STREAM_READERS = (*FORMATS, "load", "table")
+STREAM_WRITERS = ("start", "toTable")
+_MISSING = object()
+_redirecting = False
+
+Method = Callable[..., Any]
+
+
+def map_value(paths: PathMap, value: object, write: bool) -> object:
+    """Map one path or a list of paths. Anything else, such as None, stays as it is."""
+    if isinstance(value, (str, os.PathLike)):
+        return str(paths.local(value, write=write))
+    if (
+        isinstance(value, (list, tuple))
+        and value
+        and all(isinstance(item, (str, os.PathLike)) for item in value)
+    ):
+        return [str(paths.local(item, write=write)) for item in value]
+    return value
+
+
+def mapping_paths(original: Method, paths: PathMap, *, write: bool, every_argument: bool) -> Method:
+    """Wrap a method whose first argument is a path, or whose every argument is."""
+
+    @functools.wraps(original)
+    def method(self: object, *args: object, **kwargs: object) -> Any:
+        if every_argument:  # reader.parquet(a, b)
+            args = tuple(map_value(paths, arg, write) for arg in args)
+        elif args:  # later arguments, such as mode, are not paths
+            args = (map_value(paths, args[0], write), *args[1:])
+        for key in ("path", "paths"):
+            if key in kwargs:
+                kwargs[key] = map_value(paths, kwargs[key], write)
+        return original(self, *args, **kwargs)
+
+    return method
+
+
+def mapping_option(original: Method, paths: PathMap, *, write: bool) -> Method:
+    """Wrap `option(key, value)`, which can also give the path."""
+
+    @functools.wraps(original)
+    def method(self: object, key: object, value: object) -> Any:
+        if isinstance(key, str) and key.lower() == "path":
+            value = map_value(paths, value, write)
+        return original(self, key, value)
+
+    return method
+
+
+def mapping_options(original: Method, paths: PathMap, *, write: bool) -> Method:
+    """Wrap `options(**options)`, which can also give the path."""
+
+    @functools.wraps(original)
+    def method(self: object, **options: object) -> Any:
+        mapped = {
+            key: map_value(paths, value, write) if key.lower() == "path" else value
+            for key, value in options.items()
+        }
+        return original(self, **mapped)
+
+    return method
+
+
+def refusing_stream(name: str) -> Method:
+    def method(self: object, *args: object, **kwargs: object) -> NoReturn:
+        raise UnsupportedFeatureError(
+            f"Streaming is not supported: {name} needs a Databricks workspace. Test the same "
+            "logic as a batch job with spark.read and df.write instead."
+        )
+
+    return method
+
+
+@contextmanager
+def redirect_paths(paths: PathMap) -> Iterator[None]:
+    """Send every path given to Spark's readers and writers through `paths`.
+
+    The patch changes Spark's classes for the whole process, so only one notebook can run
+    at a time. The original methods are always put back, even after an error.
+    """
+    global _redirecting
+    if _redirecting:
+        raise SessionError(
+            "Paths are already being redirected for another notebook run. "
+            "LakePreflight runs one notebook at a time."
+        )
+    # Imported here, so that importing LakePreflight does not load PySpark.
+    from pyspark.sql.readwriter import DataFrameReader, DataFrameWriter
+    from pyspark.sql.streaming.readwriter import DataStreamReader, DataStreamWriter
+
+    new: list[tuple[type, str, Method]] = []
+    for cls, names, write in ((DataFrameReader, READERS, False), (DataFrameWriter, WRITERS, True)):
+        for name in names:
+            every = cls is DataFrameReader and name == "parquet"
+            new.append(
+                (
+                    cls,
+                    name,
+                    mapping_paths(getattr(cls, name), paths, write=write, every_argument=every),
+                )
+            )
+        new.append((cls, "option", mapping_option(cls.option, paths, write=write)))
+        new.append((cls, "options", mapping_options(cls.options, paths, write=write)))
+    new += [
+        (DataStreamReader, name, refusing_stream(f"spark.readStream.{name}"))
+        for name in STREAM_READERS
+    ]
+    new += [
+        (DataStreamWriter, name, refusing_stream(f"writeStream.{name}")) for name in STREAM_WRITERS
+    ]
+
+    saved = [(owner, name, owner.__dict__.get(name, _MISSING)) for owner, name, _ in new]
+    _redirecting = True
+    try:
+        for owner, name, method in new:
+            setattr(owner, name, method)
+        yield
+    finally:
+        for owner, name, original in saved:
+            if original is _MISSING:
+                delattr(owner, name)
+            else:
+                setattr(owner, name, original)
+        _redirecting = False

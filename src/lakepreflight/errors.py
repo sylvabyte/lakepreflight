@@ -1,4 +1,4 @@
-"""Every error that LakePreflight raises on purpose."""
+"""Every exception that LakePreflight raises on purpose."""
 
 
 class LakePreflightError(Exception):
@@ -11,3 +11,22 @@ class NotebookFormatError(LakePreflightError):
 
 class UnsupportedFeatureError(LakePreflightError):
     """The notebook uses a Databricks feature that LakePreflight cannot run."""
+
+
+class WidgetError(LakePreflightError):
+    """A widget does not exist, or was given a value it cannot have."""
+
+
+class SecretError(LakePreflightError):
+    """A secret scope or key does not exist, or the test supplied it in the wrong form."""
+
+
+class NotebookExit(BaseException):
+    """Not an error: `dbutils.notebook.exit` raises it to stop the notebook.
+
+    It is a `BaseException` so that `except Exception` in a notebook does not catch it.
+    """
+
+    def __init__(self, value: str) -> None:
+        super().__init__(value)
+        self.value = value

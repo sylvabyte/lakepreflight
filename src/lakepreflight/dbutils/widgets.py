@@ -35,9 +35,11 @@ class Widgets(Part):
             check_string(name, value)
         self._supplied = dict(supplied)
         self._values = dict(supplied)
+        self._used: set[str] = set()  # names the notebook defined or read
 
     def text(self, name: str, defaultValue: str, label: str | None = None) -> None:
         check_string(name, defaultValue)
+        self._used.add(name)
         # Defining a widget again replaces its default, as Databricks does.
         self._values[name] = self._supplied.get(name, defaultValue)
 
@@ -58,9 +60,11 @@ class Widgets(Part):
 
     def get(self, name: str) -> str:
         self._check_defined(name)
+        self._used.add(name)
         return self._values[name]
 
     def getAll(self) -> dict[str, str]:
+        self._used.update(self._values)
         return dict(self._values)
 
     def remove(self, name: str) -> None:
@@ -69,6 +73,11 @@ class Widgets(Part):
 
     def removeAll(self) -> None:
         self._values.clear()
+
+    # Not part of Databricks' dbutils, so its name starts with "_".
+    def _never_used(self) -> list[str]:
+        """Names the test gave values for that the notebook never defined or read."""
+        return [name for name in self._supplied if name not in self._used]
 
     def _define_with_choices(
         self,

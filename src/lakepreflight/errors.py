@@ -1,4 +1,4 @@
-"""Every exception that LakePreflight raises on purpose."""
+"""Every exception and warning that LakePreflight raises on purpose."""
 
 
 class LakePreflightError(Exception):
@@ -42,3 +42,10 @@ class FileSystemError(LakePreflightError):
 
 class SessionError(LakePreflightError):
     """The local Spark session cannot be used safely, for example because of where it writes."""
+
+
+class LakePreflightWarning(UserWarning):
+    """Something in a test is probably a mistake, such as a widget name with a typo.
+
+    Make it an error with `-W error::lakepreflight.errors.LakePreflightWarning`.
+    """

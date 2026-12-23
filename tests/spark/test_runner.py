@@ -1,4 +1,5 @@
 import traceback
+import warnings
 from pathlib import Path
 
 import pytest
@@ -8,6 +9,7 @@ from pyspark.sql import SparkSession
 from pyspark.sql.readwriter import DataFrameReader, DataFrameWriter
 
 from lakepreflight.errors import (
+    LakePreflightWarning,
     NotebookFormatError,
     PathMappingError,
     UnsupportedFeatureError,
@@ -362,3 +364,136 @@ def test_sql_marker_without_a_widget_is_an_error_with_the_notebook_line(tmp_path
     with pytest.raises(WidgetError, match="'run_dat'") as error:
         run(tmp_path, sql("SELECT :run_dat AS d"), widgets={"run_date": "2026-12-01"})
     assert any("notebook.py, line 3" in note for note in error.value.__notes__)
+
+
+# Widget values that the notebook never uses
+
+
+def test_widget_value_the_notebook_never_uses_gives_a_warning(tmp_path: Path) -> None:
+    with pytest.warns(LakePreflightWarning) as caught:
+        run(
+            tmp_path,
+            'dbutils.widgets.text("run_date", "")\nrun_date = dbutils.widgets.get("run_date")',
+            widgets={"run_dat": "2026-12-01"},
+        )
+    (warning,) = caught
+    message = str(warning.message)
+    assert "notebook.py" in message
+    assert "'run_dat'" in message
+    assert "Widgets the notebook used: 'run_date'" in message
+    assert warning.filename == __file__  # the caller, not a line inside LakePreflight
+
+
+def test_no_warning_when_every_widget_value_is_used(tmp_path: Path) -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", LakePreflightWarning)
+        run(
+            tmp_path,
+            'dbutils.widgets.text("store", "north")',
+            "all_values = dbutils.widgets.getAll()",
+            sql("SELECT :run_date AS d"),
+            widgets={"store": "south", "run_date": "2026-12-01"},
+        )
+
+
+def test_sql_marker_uses_a_widget_value(tmp_path: Path) -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", LakePreflightWarning)
+        run(tmp_path, sql("SELECT :run_date AS d"), widgets={"run_date": "2026-12-01"})
+
+
+def test_notebook_that_exits_before_reading_a_value_gives_a_warning(tmp_path: Path) -> None:
+    with pytest.warns(LakePreflightWarning, match="'store'"):
+        run(
+            tmp_path,
+            'dbutils.notebook.exit("nothing to do")',
+            'dbutils.widgets.get("store")',
+            widgets={"store": "south"},
+        )
+
+
+def test_a_crash_gives_its_error_and_no_widget_warning(tmp_path: Path) -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", LakePreflightWarning)
+        with pytest.raises(RuntimeError):
+            run(tmp_path, "raise RuntimeError('crash')", widgets={"store": "south"})
+
+
+# Misuse
+
+
+def test_widget_warning_can_be_made_an_error(tmp_path: Path) -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", LakePreflightWarning)
+        with pytest.raises(LakePreflightWarning, match="'run_dat'"):
+            run(tmp_path, "pass", widgets={"run_dat": "2026-12-01"})
+
+
+def test_lakepreflight_warning_is_a_user_warning() -> None:
+    assert issubclass(LakePreflightWarning, UserWarning)
+
+
+# The run's session is the active one, for notebooks that ask Spark for it instead of
+# using `spark`.
+
+IMPORT_SESSION = "from pyspark.sql import SparkSession"
+
+
+def sessions_outside_a_run() -> tuple[SparkSession | None, SparkSession]:
+    return SparkSession.getActiveSession(), SparkSession.builder.getOrCreate()
+
+
+def test_get_or_create_and_get_active_session_give_the_runs_session(tmp_path: Path) -> None:
+    result = run(
+        tmp_path,
+        IMPORT_SESSION,
+        "built = SparkSession.builder.getOrCreate()\nactive = SparkSession.getActiveSession()",
+    )
+    assert result["built"] is result.session
+    assert result["active"] is result.session
+
+
+def test_temp_view_made_through_get_or_create_stays_in_its_run(tmp_path: Path) -> None:
+    make_view = 'SparkSession.builder.getOrCreate().range(1).createTempView("asked_for")'
+    first = run(tmp_path, IMPORT_SESSION, make_view)
+    second = run(tmp_path, IMPORT_SESSION, "views = SparkSession.getActiveSession().catalog")
+    assert first.table("asked_for").count() == 1
+    assert "asked_for" not in [table.name for table in second["views"].listTables()]
+
+
+@pytest.mark.parametrize(
+    "last_cell",
+    ["pass", 'dbutils.notebook.exit("early")'],
+    ids=["finished", "exited"],
+)
+def test_sessions_outside_the_run_are_put_back(tmp_path: Path, last_cell: str) -> None:
+    before = sessions_outside_a_run()
+    # createDataFrame makes its session active, and PySpark never undoes that itself.
+    run(tmp_path, 'spark.createDataFrame([(1,)], ["n"])', last_cell)
+    assert sessions_outside_a_run() == before
+
+
+def test_sessions_outside_the_run_are_put_back_after_a_crash(tmp_path: Path) -> None:
+    before = sessions_outside_a_run()
+    with pytest.raises(RuntimeError):
+        run(tmp_path, 'spark.createDataFrame([(1,)], ["n"])', "raise RuntimeError('crash')")
+    assert sessions_outside_a_run() == before
+
+
+def test_spark_itself_sees_the_runs_session_as_active(tmp_path: Path) -> None:
+    # Spark's own code finds the active session on the Java side, not through Python.
+    result = run(
+        tmp_path,
+        "java = spark._jvm.org.apache.spark.sql.SparkSession.getActiveSession().get()\n"
+        "same = java.equals(spark._jsparkSession)",
+    )
+    assert result["same"] is True
+
+
+# Misuse
+
+
+def test_temp_view_of_a_run_is_not_in_the_session_outside_it(tmp_path: Path) -> None:
+    run(tmp_path, IMPORT_SESSION, 'SparkSession.builder.getOrCreate().range(1).createTempView("v")')
+    with pytest.raises(AnalysisException):
+        SparkSession.builder.getOrCreate().table("v")

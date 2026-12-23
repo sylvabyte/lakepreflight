@@ -1,0 +1,364 @@
+import traceback
+from pathlib import Path
+
+import pytest
+from py4j.protocol import Py4JJavaError
+from pyspark.errors import AnalysisException
+from pyspark.sql import SparkSession
+from pyspark.sql.readwriter import DataFrameReader, DataFrameWriter
+
+from lakepreflight.errors import (
+    NotebookFormatError,
+    PathMappingError,
+    UnsupportedFeatureError,
+    WidgetError,
+)
+from lakepreflight.runner import RunResult, run_notebook
+from lakepreflight.session import shared_session
+
+pytestmark = pytest.mark.spark
+
+HEADER = "# Databricks notebook source\n"
+SEPARATOR = "\n# COMMAND ----------\n\n"
+
+
+def write_notebook(folder: Path, *cells: str, name: str = "notebook.py") -> Path:
+    path = folder / name
+    path.write_text(HEADER + SEPARATOR.join(cells) + "\n", encoding="utf-8")
+    return path
+
+
+def run(folder: Path, *cells: str, **kwargs: object) -> RunResult:
+    return run_notebook(write_notebook(folder, *cells), project=folder, **kwargs)  # type: ignore[arg-type]
+
+
+def notebook_line(error: pytest.ExceptionInfo[BaseException]) -> tuple[str, int | None]:
+    """The file and line of the deepest traceback entry, counting lines from 1."""
+    entry = traceback.extract_tb(error.tb)[-1]
+    return Path(entry.filename).name, entry.lineno
+
+
+# Python cells
+
+
+def test_cells_share_one_namespace(tmp_path: Path) -> None:
+    result = run(tmp_path, "total = 2", "total = total * 3")
+    assert result["total"] == 6
+
+
+def test_notebook_sees_spark_and_dbutils(tmp_path: Path) -> None:
+    result = run(
+        tmp_path,
+        'run_date = dbutils.widgets.get("run_date")',
+        "rows = spark.range(3).count()",
+        widgets={"run_date": "2026-12-01"},
+    )
+    assert result["run_date"] == "2026-12-01"
+    assert result["rows"] == 3
+
+
+def test_each_run_gets_its_own_spark_session(tmp_path: Path) -> None:
+    result = run(tmp_path, "pass")
+    assert isinstance(result["spark"], SparkSession)
+    assert result["spark"] is not shared_session(project=tmp_path)
+
+
+def test_display_and_display_html_only_record_what_they_are_given(tmp_path: Path) -> None:
+    result = run(
+        tmp_path,
+        'display("first")\ndisplay([1, 2])',
+        'displayHTML("<b>done</b>")',
+    )
+    assert result.displays == ["first", [1, 2]]
+    assert result.html == ["<b>done</b>"]
+
+
+def test_notebook_exit_stops_the_run_and_gives_the_value(tmp_path: Path) -> None:
+    result = run(tmp_path, "before = 1", 'dbutils.notebook.exit("ok")\nafter = 1', "later = 1")
+    assert result.exit_value == "ok"
+    assert result["before"] == 1
+    with pytest.raises(KeyError):
+        result["after"]
+    with pytest.raises(KeyError):
+        result["later"]
+
+
+def test_exit_value_is_none_when_the_notebook_does_not_exit(tmp_path: Path) -> None:
+    assert run(tmp_path, "pass").exit_value is None
+
+
+def test_markdown_cells_are_skipped(tmp_path: Path) -> None:
+    result = run(tmp_path, "# MAGIC %md\n# MAGIC # Title", "value = 1")
+    assert result["value"] == 1
+
+
+# Misuse
+
+
+def test_error_in_a_cell_points_at_the_notebook_line(tmp_path: Path) -> None:
+    # Line 1 is the header and line 3 the separator, so the failing line is line 6.
+    with pytest.raises(ZeroDivisionError) as error:
+        run(tmp_path, "a = 1", "b = 2\nc = 1 / 0")
+    assert notebook_line(error) == ("notebook.py", 6)
+
+
+def test_error_in_a_python_magic_cell_points_at_the_notebook_line(tmp_path: Path) -> None:
+    with pytest.raises(NameError) as error:
+        run(tmp_path, "# MAGIC %python\n# MAGIC x = 1\n# MAGIC y = missing")
+    assert notebook_line(error) == ("notebook.py", 4)
+
+
+def test_errors_from_dbutils_point_at_the_notebook_line(tmp_path: Path) -> None:
+    with pytest.raises(WidgetError) as error:
+        run(tmp_path, "x = 1", 'dbutils.widgets.get("run_date")')
+    assert notebook_line(error)[0] != "notebook.py"  # raised inside dbutils...
+    lines = [(Path(e.filename).name, e.lineno) for e in traceback.extract_tb(error.tb)]
+    assert ("notebook.py", 5) in lines  # ...called from line 5 of the notebook
+
+
+def test_cells_after_an_error_do_not_run(tmp_path: Path) -> None:
+    folder = tmp_path / "marks"
+    folder.mkdir()
+    with pytest.raises(RuntimeError):
+        run(tmp_path, "raise RuntimeError('stop')", f"open({str(folder / 'ran')!r}, 'w')")
+    assert not (folder / "ran").exists()
+
+
+def test_missing_variable_is_an_error_that_lists_what_exists(tmp_path: Path) -> None:
+    result = run(tmp_path, "total = 1")
+    with pytest.raises(KeyError, match=r"'totl'.*'total'"):
+        result["totl"]
+
+
+def test_file_that_is_not_a_notebook_is_an_error(tmp_path: Path) -> None:
+    path = tmp_path / "script.py"
+    path.write_text("print('hello')\n")
+    with pytest.raises(NotebookFormatError):
+        run_notebook(path, project=tmp_path)
+
+
+def test_unsupported_magic_is_an_error_before_any_cell_runs(tmp_path: Path) -> None:
+    folder = tmp_path / "marks"
+    folder.mkdir()
+    with pytest.raises(UnsupportedFeatureError, match="line 5"):
+        run(tmp_path, f"open({str(folder / 'ran')!r}, 'w')", "# MAGIC %sh ls")
+    assert not (folder / "ran").exists()
+
+
+# SQL cells
+
+
+def sql(*lines: str) -> str:
+    return "\n".join(["# MAGIC %sql", *(f"# MAGIC {line}" for line in lines)])
+
+
+def test_sql_cell_runs_through_spark_and_keeps_the_last_result(tmp_path: Path) -> None:
+    result = run(
+        tmp_path,
+        sql("SELECT 1 AS first;", "SELECT 2 AS second"),
+        "value = _sqldf.collect()[0][0]",
+    )
+    assert result["value"] == 2
+    assert result["_sqldf"].columns == ["second"]
+
+
+def test_python_and_sql_cells_share_temp_views(tmp_path: Path) -> None:
+    result = run(
+        tmp_path,
+        'spark.createDataFrame([("north", 2), ("south", 3)], ["store", "qty"])'
+        '.createOrReplaceTempView("orders")',
+        sql("CREATE OR REPLACE TEMP VIEW totals AS", "SELECT SUM(qty) AS qty FROM orders"),
+        'total = spark.table("totals").collect()[0].qty',
+    )
+    assert result["total"] == 5
+
+
+def test_table_reads_a_temp_view_the_notebook_left_behind(tmp_path: Path) -> None:
+    result = run(tmp_path, sql("CREATE TEMP VIEW answer AS SELECT 42 AS value"))
+    assert result.table("answer").collect()[0].value == 42
+
+
+def test_table_reads_from_the_run_even_if_the_notebook_replaced_spark(tmp_path: Path) -> None:
+    result = run(tmp_path, 'spark.range(1).createTempView("one")', "spark = None")
+    assert result.table("one").count() == 1
+
+
+def test_temp_views_of_one_run_are_not_seen_by_another(tmp_path: Path) -> None:
+    first = run(tmp_path, sql("CREATE TEMP VIEW only_first AS SELECT 1 AS value"))
+    second = run(tmp_path, "pass")
+    assert first.table("only_first").count() == 1
+    with pytest.raises(AnalysisException):
+        second.table("only_first")
+
+
+# Misuse
+
+
+def test_failing_sql_statement_gives_its_notebook_line(tmp_path: Path) -> None:
+    # Line 2 is the magic and line 4 is blank, so the second statement starts on line 5.
+    with pytest.raises(AnalysisException) as error:
+        run(tmp_path, sql("SELECT 1;", "", "SELECT * FROM missing_table"))
+    assert any("notebook.py, line 5" in note for note in error.value.__notes__)
+
+
+def test_sql_that_is_not_valid_gives_its_notebook_line(tmp_path: Path) -> None:
+    with pytest.raises(AnalysisException, match="notebook.py, line 6"):
+        run(tmp_path, "x = 1", sql("SELEC 1"))
+
+
+def test_missing_temp_view_is_an_error(tmp_path: Path) -> None:
+    with pytest.raises(AnalysisException):
+        run(tmp_path, "pass").table("missing_view")
+
+
+# Paths
+
+REPO = Path(__file__).resolve().parents[2]  # on Maintainer A's WSL2 laptop, under /mnt/c/
+RAW = "abfss://raw@acct.dfs.core.windows.net"
+GOLD = "abfss://gold@acct.dfs.core.windows.net"
+OTHER = "abfss://other@acct.dfs.core.windows.net"
+PATCHED = [
+    (DataFrameReader, "csv"),
+    (DataFrameReader, "load"),
+    (DataFrameWriter, "parquet"),
+    (DataFrameWriter, "save"),
+    (SparkSession, "sql"),
+]
+
+
+def originals() -> list[object]:
+    return [cls.__dict__.get(name) for cls, name in PATCHED]
+
+
+def lines_in_traceback(error: pytest.ExceptionInfo[BaseException]) -> list[tuple[str, int | None]]:
+    return [(Path(e.filename).name, e.lineno) for e in traceback.extract_tb(error.tb)]
+
+
+def test_spark_and_dbutils_use_the_same_mapped_paths(tmp_path: Path) -> None:
+    # The real repository is the project, so on WSL2 this also covers a project under /mnt/c/.
+    path = write_notebook(
+        tmp_path,
+        f'orders = spark.read.csv("{RAW}/orders.csv", header=True, inferSchema=True)',
+        f'orders.write.parquet("{GOLD}/orders")\nfiles = dbutils.fs.ls("{GOLD}/orders")',
+        f'copied = spark.read.parquet("{GOLD}/orders").count()',
+    )
+    out = tmp_path / "out"
+    result = run_notebook(
+        path, project=REPO, paths={RAW: REPO / "tests" / "spark" / "data", GOLD: out}
+    )
+    assert result["copied"] == 3
+    assert any(info.name.endswith(".parquet") for info in result["files"])
+    assert any(out.joinpath("orders").glob("*.parquet"))
+
+
+def test_sql_cells_read_temp_views_made_from_mapped_paths(tmp_path: Path) -> None:
+    result = run(
+        tmp_path,
+        f'spark.read.csv("{RAW}/orders.csv", header=True).createOrReplaceTempView("orders")',
+        sql("SELECT COUNT(*) AS n FROM orders"),
+        paths={RAW: REPO / "tests" / "spark" / "data"},
+    )
+    assert result["_sqldf"].collect()[0].n == 3
+
+
+def test_patches_are_undone_after_a_run(tmp_path: Path) -> None:
+    before = originals()
+    run(tmp_path, "pass")
+    run(tmp_path, 'dbutils.notebook.exit("early")')
+    assert originals() == before
+
+
+def test_patches_are_undone_after_a_crash(tmp_path: Path) -> None:
+    before = originals()
+    with pytest.raises(RuntimeError):
+        run(tmp_path, "raise RuntimeError('crash')")
+    assert originals() == before
+
+
+# Misuse
+
+
+def test_reading_an_unmapped_path_is_an_error_at_the_notebook_line(tmp_path: Path) -> None:
+    with pytest.raises(PathMappingError, match="not mapped") as error:
+        run(tmp_path, "x = 1", f'spark.read.csv("{OTHER}/a.csv")')
+    assert ("notebook.py", 5) in lines_in_traceback(error)
+
+
+def test_writing_inside_the_project_is_an_error(tmp_path: Path) -> None:
+    with pytest.raises(PathMappingError, match="project folder"):
+        run(
+            tmp_path,
+            f'spark.range(1).write.parquet("{GOLD}/out")',
+            paths={GOLD: tmp_path / "gold"},
+        )
+    assert not (tmp_path / "gold").exists()
+
+
+def test_path_inside_sql_text_is_an_error_with_the_notebook_line(tmp_path: Path) -> None:
+    with pytest.raises(UnsupportedFeatureError, match="cannot redirect") as error:
+        run(
+            tmp_path,
+            sql(f"SELECT * FROM csv.`{RAW}/orders.csv`"),
+            paths={RAW: REPO / "tests" / "spark" / "data"},
+        )
+    assert any("notebook.py, line 3" in note for note in error.value.__notes__)
+
+
+def test_paths_are_not_redirected_after_the_run(tmp_path: Path) -> None:
+    result = run(tmp_path, "pass", paths={RAW: REPO / "tests" / "spark" / "data"})
+    # Spark itself now tries to reach the cloud, which it has no driver for.
+    with pytest.raises(Py4JJavaError, match="azurebfs"):
+        result.session.read.csv(f"{RAW}/orders.csv")
+
+
+# Widget values in SQL
+
+
+def test_sql_marker_gets_the_widget_value_from_the_test(tmp_path: Path) -> None:
+    result = run(tmp_path, sql("SELECT :run_date AS d"), widgets={"run_date": "2026-12-01"})
+    assert result["_sqldf"].collect()[0].d == "2026-12-01"
+
+
+def test_sql_marker_gets_a_widget_defined_by_the_notebook(tmp_path: Path) -> None:
+    result = run(
+        tmp_path,
+        'dbutils.widgets.text("store", "east")',
+        'spark.createDataFrame([("east", 4), ("west", 2)], ["store", "qty"])'
+        '.createOrReplaceTempView("orders")',
+        sql("SELECT qty FROM orders WHERE store = :store"),
+    )
+    assert [row.qty for row in result["_sqldf"].collect()] == [4]
+
+
+def test_colons_in_quotes_comments_and_names_are_not_markers(tmp_path: Path) -> None:
+    result = run(
+        tmp_path,
+        sql("SELECT ':missing' AS s, '12:30' AS t, 1 AS `a:b` -- :also_missing"),
+    )
+    assert result["_sqldf"].collect()[0].s == ":missing"
+
+
+def test_older_syntax_in_a_comment_is_ignored(tmp_path: Path) -> None:
+    result = run(tmp_path, sql("SELECT 1 AS n -- was ${run_date}"))
+    assert result["_sqldf"].collect()[0].n == 1
+
+
+def test_python_cells_pass_their_own_sql_parameters(tmp_path: Path) -> None:
+    result = run(tmp_path, 'n = spark.sql("SELECT :n AS n", args={"n": 3}).collect()[0].n')
+    assert result["n"] == 3
+
+
+# Misuse
+
+
+@pytest.mark.parametrize("text", ["'${run_date}'", "${run_date}", "'${ run_date }'"])
+def test_older_widget_syntax_is_an_error_that_says_what_to_do(tmp_path: Path, text: str) -> None:
+    with pytest.raises(UnsupportedFeatureError, match=r":run_date") as error:
+        run(tmp_path, sql(f"SELECT {text} AS d"), widgets={"run_date": "2026-12-01"})
+    assert any("notebook.py, line 3" in note for note in error.value.__notes__)
+
+
+def test_sql_marker_without_a_widget_is_an_error_with_the_notebook_line(tmp_path: Path) -> None:
+    with pytest.raises(WidgetError, match="'run_dat'") as error:
+        run(tmp_path, sql("SELECT :run_dat AS d"), widgets={"run_date": "2026-12-01"})
+    assert any("notebook.py, line 3" in note for note in error.value.__notes__)

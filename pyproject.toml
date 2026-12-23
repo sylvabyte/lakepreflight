@@ -29,6 +29,11 @@ dependencies = ["pytest>=8"]
 # Raise the upper limit only after the new version is in the test matrix.
 spark = ["pyspark>=3.5,<4.2"]
 
+# pytest loads every module listed under pytest11 when it starts, so an installed
+# LakePreflight gives every test the `notebook` fixture without a conftest.py.
+[project.entry-points.pytest11]
+lakepreflight = "lakepreflight.pytest_plugin"
+
 [project.urls]
 Repository = "https://github.com/sylvabyte/lakepreflight"
 Issues = "https://github.com/sylvabyte/lakepreflight/issues"
@@ -64,5 +69,6 @@ strict = true
 minversion = "8.0"
 # tests/contract is left out: it needs a real Databricks workspace.
 testpaths = ["tests/unit", "tests/spark"]
-addopts = ["--strict-markers", "--strict-config"]
+# pytester runs small test files inside a test, to check the plugin as users see it.
+addopts = ["--strict-markers", "--strict-config", "-p", "pytester"]
 markers = ["spark: needs PySpark and Java"]

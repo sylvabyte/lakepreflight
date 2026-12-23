@@ -1,14 +1,16 @@
 """Run a Databricks notebook on this machine, with local Spark and a stand-in `dbutils`."""
 
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from lakepreflight.dbutils import DBUtils
-from lakepreflight.errors import NotebookExit
-from lakepreflight.notebook import Cell, read_cells
+from lakepreflight.dbutils.widgets import Widgets
+from lakepreflight.errors import NotebookExit, UnsupportedFeatureError
+from lakepreflight.notebook import SQL_COMMENT_OR_QUOTE, Cell, read_cells
 from lakepreflight.paths import PathMap, redirect_paths
 from lakepreflight.session import shared_session
 
@@ -37,9 +39,41 @@ class RunResult:
         return self.session.table(name)
 
 
-def run_sql(spark: "SparkSession", notebook: Path, cell: Cell) -> "DataFrame":
+# `:run_date` gets a widget's value. Not `::`, which is a cast, nor `a:b` inside a name.
+SQL_MARKER = re.compile(r"(?<![:\w]):([A-Za-z_]\w*)")
+# `${run_date}` is the older way, which Spark itself would leave as plain text.
+OLD_WIDGET_SYNTAX = re.compile(r"\$\{\s*([^}]*?)\s*\}")
+
+
+def without_comments(sql: str, hide_quoted: bool) -> str:
+    """The same SQL with comments blanked and, if asked, quoted text and names hidden."""
+
+    def hide(match: re.Match[str]) -> str:
+        if match["comment"]:
+            return " " * len(match[0])
+        return "x" * len(match[0]) if hide_quoted else match[0]
+
+    return SQL_COMMENT_OR_QUOTE.sub(hide, sql)
+
+
+def widget_values(sql: str, widgets: Widgets) -> dict[str, str]:
+    """The widget values that the statement asks for, as Databricks fills them in."""
+    old = OLD_WIDGET_SYNTAX.search(without_comments(sql, hide_quoted=False))
+    if old:
+        name = old[1] or "name"
+        raise UnsupportedFeatureError(
+            f"{old[0]} is the older way to use a widget in SQL, and LakePreflight does not "
+            f"support it. Write :{name} instead, without quotes around it."
+        )
+    names = SQL_MARKER.findall(without_comments(sql, hide_quoted=True))
+    return {name: widgets.get(name) for name in names}
+
+
+def run_sql(spark: "SparkSession", notebook: Path, cell: Cell, widgets: Widgets) -> "DataFrame":
     try:
-        return spark.sql(cell.source)
+        args = widget_values(cell.source, widgets)
+        # Spark fills in the values itself, so quoting is always right.
+        return spark.sql(cell.source, args=args) if args else spark.sql(cell.source)
     except Exception as error:
         # Spark's own error is kept, so tests can still catch it by its type.
         error.add_note(f"{notebook}, line {cell.first_line}: in this %sql statement.")
@@ -81,7 +115,7 @@ def run_notebook(
         try:
             for cell in cells:
                 if cell.language == "sql":
-                    result.variables["_sqldf"] = run_sql(spark, notebook, cell)
+                    result.variables["_sqldf"] = run_sql(spark, notebook, cell, dbutils.widgets)
                 else:
                     # Blank lines in front, so tracebacks show the line in the notebook file.
                     source = "\n" * (cell.first_line - 1) + cell.source

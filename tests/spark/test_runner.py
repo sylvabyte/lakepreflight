@@ -309,3 +309,56 @@ def test_paths_are_not_redirected_after_the_run(tmp_path: Path) -> None:
     # Spark itself now tries to reach the cloud, which it has no driver for.
     with pytest.raises(Py4JJavaError, match="azurebfs"):
         result.session.read.csv(f"{RAW}/orders.csv")
+
+
+# Widget values in SQL
+
+
+def test_sql_marker_gets_the_widget_value_from_the_test(tmp_path: Path) -> None:
+    result = run(tmp_path, sql("SELECT :run_date AS d"), widgets={"run_date": "2026-12-01"})
+    assert result["_sqldf"].collect()[0].d == "2026-12-01"
+
+
+def test_sql_marker_gets_a_widget_defined_by_the_notebook(tmp_path: Path) -> None:
+    result = run(
+        tmp_path,
+        'dbutils.widgets.text("store", "east")',
+        'spark.createDataFrame([("east", 4), ("west", 2)], ["store", "qty"])'
+        '.createOrReplaceTempView("orders")',
+        sql("SELECT qty FROM orders WHERE store = :store"),
+    )
+    assert [row.qty for row in result["_sqldf"].collect()] == [4]
+
+
+def test_colons_in_quotes_comments_and_names_are_not_markers(tmp_path: Path) -> None:
+    result = run(
+        tmp_path,
+        sql("SELECT ':missing' AS s, '12:30' AS t, 1 AS `a:b` -- :also_missing"),
+    )
+    assert result["_sqldf"].collect()[0].s == ":missing"
+
+
+def test_older_syntax_in_a_comment_is_ignored(tmp_path: Path) -> None:
+    result = run(tmp_path, sql("SELECT 1 AS n -- was ${run_date}"))
+    assert result["_sqldf"].collect()[0].n == 1
+
+
+def test_python_cells_pass_their_own_sql_parameters(tmp_path: Path) -> None:
+    result = run(tmp_path, 'n = spark.sql("SELECT :n AS n", args={"n": 3}).collect()[0].n')
+    assert result["n"] == 3
+
+
+# Misuse
+
+
+@pytest.mark.parametrize("text", ["'${run_date}'", "${run_date}", "'${ run_date }'"])
+def test_older_widget_syntax_is_an_error_that_says_what_to_do(tmp_path: Path, text: str) -> None:
+    with pytest.raises(UnsupportedFeatureError, match=r":run_date") as error:
+        run(tmp_path, sql(f"SELECT {text} AS d"), widgets={"run_date": "2026-12-01"})
+    assert any("notebook.py, line 3" in note for note in error.value.__notes__)
+
+
+def test_sql_marker_without_a_widget_is_an_error_with_the_notebook_line(tmp_path: Path) -> None:
+    with pytest.raises(WidgetError, match="'run_dat'") as error:
+        run(tmp_path, sql("SELECT :run_dat AS d"), widgets={"run_date": "2026-12-01"})
+    assert any("notebook.py, line 3" in note for note in error.value.__notes__)

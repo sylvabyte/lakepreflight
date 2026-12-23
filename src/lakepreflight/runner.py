@@ -2,7 +2,8 @@
 
 import os
 import re
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -80,6 +81,43 @@ def run_sql(spark: "SparkSession", notebook: Path, cell: Cell, widgets: Widgets)
         raise
 
 
+@contextmanager
+def made_active(session: "SparkSession") -> Iterator[None]:
+    """Make `session` the one that `SparkSession.builder.getOrCreate()` and
+    `SparkSession.getActiveSession()` return, then put back the ones from before,
+    even after an error.
+
+    PySpark keeps these in class attributes, and Spark's Java side keeps its own.
+    Both are the same in PySpark 3.5, 4.0 and 4.1.
+    """
+    from pyspark.sql import SparkSession
+
+    jvm = session._jvm
+    assert jvm is not None  # only None after the session is stopped
+    # PySpark 4 names the Java class; PySpark 3.5 has only the one.
+    java_class = getattr(SparkSession, "_get_j_spark_session_class", None)
+    java = java_class(jvm) if java_class else jvm.SparkSession
+
+    def use(default: "SparkSession | None", active: "SparkSession | None") -> None:
+        SparkSession._instantiatedSession = default
+        SparkSession._activeSession = active
+        if default is None:
+            java.clearDefaultSession()
+        else:
+            java.setDefaultSession(default._jsparkSession)
+        if active is None:
+            java.clearActiveSession()
+        else:
+            java.setActiveSession(active._jsparkSession)
+
+    saved = (SparkSession._instantiatedSession, SparkSession._activeSession)
+    use(session, session)
+    try:
+        yield
+    finally:
+        use(*saved)
+
+
 def run_notebook(
     path: str | os.PathLike[str],
     *,
@@ -111,7 +149,8 @@ def run_notebook(
         displayHTML=result.html.append,
     )
     # Spark's paths are redirected only during the run, and always put back afterwards.
-    with redirect_paths(path_map):
+    # So is the active session, for notebooks that ask Spark for it instead of using `spark`.
+    with redirect_paths(path_map), made_active(spark):
         try:
             for cell in cells:
                 if cell.language == "sql":

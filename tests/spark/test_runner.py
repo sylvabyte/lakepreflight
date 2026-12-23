@@ -362,3 +362,69 @@ def test_sql_marker_without_a_widget_is_an_error_with_the_notebook_line(tmp_path
     with pytest.raises(WidgetError, match="'run_dat'") as error:
         run(tmp_path, sql("SELECT :run_dat AS d"), widgets={"run_date": "2026-12-01"})
     assert any("notebook.py, line 3" in note for note in error.value.__notes__)
+
+
+# The run's session is the active one, for notebooks that ask Spark for it instead of
+# using `spark`.
+
+IMPORT_SESSION = "from pyspark.sql import SparkSession"
+
+
+def sessions_outside_a_run() -> tuple[SparkSession | None, SparkSession]:
+    return SparkSession.getActiveSession(), SparkSession.builder.getOrCreate()
+
+
+def test_get_or_create_and_get_active_session_give_the_runs_session(tmp_path: Path) -> None:
+    result = run(
+        tmp_path,
+        IMPORT_SESSION,
+        "built = SparkSession.builder.getOrCreate()\nactive = SparkSession.getActiveSession()",
+    )
+    assert result["built"] is result.session
+    assert result["active"] is result.session
+
+
+def test_temp_view_made_through_get_or_create_stays_in_its_run(tmp_path: Path) -> None:
+    make_view = 'SparkSession.builder.getOrCreate().range(1).createTempView("asked_for")'
+    first = run(tmp_path, IMPORT_SESSION, make_view)
+    second = run(tmp_path, IMPORT_SESSION, "views = SparkSession.getActiveSession().catalog")
+    assert first.table("asked_for").count() == 1
+    assert "asked_for" not in [table.name for table in second["views"].listTables()]
+
+
+@pytest.mark.parametrize(
+    "last_cell",
+    ["pass", 'dbutils.notebook.exit("early")'],
+    ids=["finished", "exited"],
+)
+def test_sessions_outside_the_run_are_put_back(tmp_path: Path, last_cell: str) -> None:
+    before = sessions_outside_a_run()
+    # createDataFrame makes its session active, and PySpark never undoes that itself.
+    run(tmp_path, 'spark.createDataFrame([(1,)], ["n"])', last_cell)
+    assert sessions_outside_a_run() == before
+
+
+def test_sessions_outside_the_run_are_put_back_after_a_crash(tmp_path: Path) -> None:
+    before = sessions_outside_a_run()
+    with pytest.raises(RuntimeError):
+        run(tmp_path, 'spark.createDataFrame([(1,)], ["n"])', "raise RuntimeError('crash')")
+    assert sessions_outside_a_run() == before
+
+
+def test_spark_itself_sees_the_runs_session_as_active(tmp_path: Path) -> None:
+    # Spark's own code finds the active session on the Java side, not through Python.
+    result = run(
+        tmp_path,
+        "java = spark._jvm.org.apache.spark.sql.SparkSession.getActiveSession().get()\n"
+        "same = java.equals(spark._jsparkSession)",
+    )
+    assert result["same"] is True
+
+
+# Misuse
+
+
+def test_temp_view_of_a_run_is_not_in_the_session_outside_it(tmp_path: Path) -> None:
+    run(tmp_path, IMPORT_SESSION, 'SparkSession.builder.getOrCreate().range(1).createTempView("v")')
+    with pytest.raises(AnalysisException):
+        SparkSession.builder.getOrCreate().table("v")

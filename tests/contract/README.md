@@ -38,3 +38,4 @@ Before saving any output here, remove workspace names, user names, email address
 - Is `_sqldf` set by every `%sql` statement, including ones that return no rows such as `CREATE VIEW`, or only by queries? LakePreflight sets it after every statement, so it holds the result of the last one.
 - In a `%sql` cell, does `:name` get the value of the widget `name`, on which runtime versions, and always as a string? LakePreflight fills it in as a string.
 - Does `'${name}'` in a `%sql` cell still get the widget's value, also inside quotes? LakePreflight raises an error that suggests `:name`.
+- In a notebook, do `SparkSession.builder.getOrCreate()` and `SparkSession.getActiveSession()` return the notebook's own `spark`, so that temp views made through them are the notebook's own? LakePreflight returns the run's own session.

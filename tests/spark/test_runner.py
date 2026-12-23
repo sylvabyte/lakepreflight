@@ -1,4 +1,5 @@
 import traceback
+import warnings
 from pathlib import Path
 
 import pytest
@@ -8,6 +9,7 @@ from pyspark.sql import SparkSession
 from pyspark.sql.readwriter import DataFrameReader, DataFrameWriter
 
 from lakepreflight.errors import (
+    LakePreflightWarning,
     NotebookFormatError,
     PathMappingError,
     UnsupportedFeatureError,
@@ -362,6 +364,73 @@ def test_sql_marker_without_a_widget_is_an_error_with_the_notebook_line(tmp_path
     with pytest.raises(WidgetError, match="'run_dat'") as error:
         run(tmp_path, sql("SELECT :run_dat AS d"), widgets={"run_date": "2026-12-01"})
     assert any("notebook.py, line 3" in note for note in error.value.__notes__)
+
+
+# Widget values that the notebook never uses
+
+
+def test_widget_value_the_notebook_never_uses_gives_a_warning(tmp_path: Path) -> None:
+    with pytest.warns(LakePreflightWarning) as caught:
+        run(
+            tmp_path,
+            'dbutils.widgets.text("run_date", "")\nrun_date = dbutils.widgets.get("run_date")',
+            widgets={"run_dat": "2026-12-01"},
+        )
+    (warning,) = caught
+    message = str(warning.message)
+    assert "notebook.py" in message
+    assert "'run_dat'" in message
+    assert "Widgets the notebook used: 'run_date'" in message
+    assert warning.filename == __file__  # the caller, not a line inside LakePreflight
+
+
+def test_no_warning_when_every_widget_value_is_used(tmp_path: Path) -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", LakePreflightWarning)
+        run(
+            tmp_path,
+            'dbutils.widgets.text("store", "north")',
+            "all_values = dbutils.widgets.getAll()",
+            sql("SELECT :run_date AS d"),
+            widgets={"store": "south", "run_date": "2026-12-01"},
+        )
+
+
+def test_sql_marker_uses_a_widget_value(tmp_path: Path) -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", LakePreflightWarning)
+        run(tmp_path, sql("SELECT :run_date AS d"), widgets={"run_date": "2026-12-01"})
+
+
+def test_notebook_that_exits_before_reading_a_value_gives_a_warning(tmp_path: Path) -> None:
+    with pytest.warns(LakePreflightWarning, match="'store'"):
+        run(
+            tmp_path,
+            'dbutils.notebook.exit("nothing to do")',
+            'dbutils.widgets.get("store")',
+            widgets={"store": "south"},
+        )
+
+
+def test_a_crash_gives_its_error_and_no_widget_warning(tmp_path: Path) -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", LakePreflightWarning)
+        with pytest.raises(RuntimeError):
+            run(tmp_path, "raise RuntimeError('crash')", widgets={"store": "south"})
+
+
+# Misuse
+
+
+def test_widget_warning_can_be_made_an_error(tmp_path: Path) -> None:
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", LakePreflightWarning)
+        with pytest.raises(LakePreflightWarning, match="'run_dat'"):
+            run(tmp_path, "pass", widgets={"run_dat": "2026-12-01"})
+
+
+def test_lakepreflight_warning_is_a_user_warning() -> None:
+    assert issubclass(LakePreflightWarning, UserWarning)
 
 
 # The run's session is the active one, for notebooks that ask Spark for it instead of

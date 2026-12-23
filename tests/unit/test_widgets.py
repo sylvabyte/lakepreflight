@@ -182,3 +182,56 @@ def test_unsupported_widget_call_is_an_error() -> None:
 
 def test_widget_error_can_be_caught_as_a_lakepreflight_error() -> None:
     assert issubclass(WidgetError, LakePreflightError)
+
+
+# Values the test supplied that the notebook never used, so the runner can warn about them.
+
+
+def test_supplied_value_the_notebook_never_uses_is_reported() -> None:
+    widgets = DBUtils(widgets={"run_dat": "2026-12-01", "store": "south"}).widgets
+    widgets.text("run_date", "")
+    widgets.get("run_date")
+    assert widgets._never_used() == ["run_dat", "store"]  # in the order the test gave them
+
+
+@pytest.mark.parametrize("kind", ["text", *WITH_CHOICES])
+def test_defining_a_widget_uses_its_value(kind: str) -> None:
+    widgets = DBUtils(widgets={"store": "north"}).widgets
+    if kind == "text":
+        widgets.text("store", "")
+    else:
+        getattr(widgets, kind)("store", "north", ["north", "south"])
+    assert widgets._never_used() == []
+
+
+def test_reading_a_widget_without_defining_it_uses_its_value() -> None:
+    widgets = DBUtils(widgets={"run_date": "2026-12-01"}).widgets
+    widgets.get("run_date")
+    assert widgets._never_used() == []
+
+
+def test_get_all_uses_every_value() -> None:
+    widgets = DBUtils(widgets={"run_date": "2026-12-01", "store": "north"}).widgets
+    widgets.getAll()
+    assert widgets._never_used() == []
+
+
+def test_widgets_defined_only_by_the_notebook_are_not_reported() -> None:
+    widgets = DBUtils().widgets
+    widgets.text("store", "north")
+    assert widgets._never_used() == []
+
+
+# Misuse
+
+
+def test_reading_a_missing_widget_does_not_use_a_supplied_value() -> None:
+    widgets = DBUtils(widgets={"run_dat": "2026-12-01"}).widgets
+    with pytest.raises(WidgetError):
+        widgets.get("run_date")
+    assert widgets._never_used() == ["run_dat"]
+
+
+def test_never_used_is_not_part_of_dbutils_for_notebooks() -> None:
+    with pytest.raises(UnsupportedFeatureError, match=r"dbutils\.widgets\.never_used"):
+        DBUtils().widgets.never_used()

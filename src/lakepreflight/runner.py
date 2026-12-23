@@ -2,6 +2,7 @@
 
 import os
 import re
+import warnings
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field
@@ -10,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 from lakepreflight.dbutils import DBUtils
 from lakepreflight.dbutils.widgets import Widgets
-from lakepreflight.errors import NotebookExit, UnsupportedFeatureError
+from lakepreflight.errors import LakePreflightWarning, NotebookExit, UnsupportedFeatureError
 from lakepreflight.notebook import SQL_COMMENT_OR_QUOTE, Cell, read_cells
 from lakepreflight.paths import PathMap, redirect_paths
 from lakepreflight.session import shared_session
@@ -162,4 +163,20 @@ def run_notebook(
         except NotebookExit as stop:
             result.exit_value = stop.value
     result.variables.pop("__builtins__", None)
+    warn_about_unused_widgets(notebook, dbutils.widgets)
     return result
+
+
+def warn_about_unused_widgets(notebook: Path, widgets: Widgets) -> None:
+    """A value the notebook never used is often a typo, which would quietly leave the
+    notebook on its default."""
+    unused = widgets._never_used()
+    if unused:
+        used = ", ".join(map(repr, sorted(widgets._used))) or "none"
+        warnings.warn(
+            f"{notebook}: the test gave values for widgets that the notebook never defined "
+            f"or read: {', '.join(map(repr, unused))}. Check the names. "
+            f"Widgets the notebook used: {used}.",
+            LakePreflightWarning,
+            stacklevel=3,  # the code that called run_notebook
+        )

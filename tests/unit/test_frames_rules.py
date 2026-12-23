@@ -148,6 +148,13 @@ def test_columns_must_be_a_list_of_different_names(columns: object) -> None:
         assert_df_equal(object(), [], columns=columns)  # type: ignore[arg-type]
 
 
+def test_make_df_can_be_imported_from_the_package() -> None:
+    from lakepreflight import make_df
+    from lakepreflight.frames import make_df as original
+
+    assert make_df is original
+
+
 def test_assert_df_equal_can_be_imported_from_the_package() -> None:
     import lakepreflight
 

@@ -1,13 +1,19 @@
 """Compare DataFrames in tests.
 
 pytest loads LakePreflight's plugin in every test run, so this module must not import
-PySpark at the top: only `assert_df_equal` does, when it is called.
+PySpark at the top: only `make_df` and `assert_df_equal` do, when they are called.
 """
 
 import math
 from collections import Counter
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+from lakepreflight.session import shared_session
+
+if TYPE_CHECKING:
+    from pyspark.sql import DataFrame
+    from pyspark.sql.types import StructType
 
 SHOWN = 10  # differences shown at most, so that a big mismatch stays readable
 Row = tuple[Any, ...]
@@ -203,6 +209,64 @@ def check_arguments(columns: Sequence[str] | None, tolerance: float) -> None:
         raise TypeError(f"columns must hold only column names, not {columns!r}.")
     if len(set(columns)) != len(columns):
         raise ValueError(f"columns names a column twice: {columns!r}.")
+
+
+def make_df(
+    rows: Sequence[Mapping[str, Any]], schema: "str | StructType | None" = None
+) -> "DataFrame":
+    """A DataFrame holding `rows`, a list of dictionaries or Rows.
+
+    `schema` is DDL text, such as "store string, total double", or a StructType.
+    Without it, the columns follow the first row and Spark infers their types.
+    The DataFrame belongs to the active session: during a notebook run that is the
+    run's own session, and otherwise the shared local session.
+    """
+    from pyspark.sql import Row as SparkRow
+    from pyspark.sql import SparkSession
+    from pyspark.sql.types import StructType
+
+    # A Row is a tuple, so it must be checked before tuples are refused.
+    if not isinstance(rows, (list, tuple)) or not all(
+        isinstance(row, (SparkRow, Mapping)) for row in rows
+    ):
+        raise TypeError(
+            "rows must be a list of dictionaries, such as "
+            f"[{{'store': 'NORTH', 'total': 14.5}}], not {kind(rows)}."
+        )
+    if schema is not None and not isinstance(schema, (str, StructType)):
+        raise TypeError(
+            "schema must be DDL text, such as 'store string, total double', "
+            f"or a StructType, not {kind(schema)}."
+        )
+    given = [row.asDict() if isinstance(row, SparkRow) else dict(row) for row in rows]
+    spark = SparkSession.getActiveSession() or shared_session()
+    if isinstance(schema, str):
+        schema = spark.createDataFrame([], schema).schema
+
+    if schema is not None:
+        names, source = schema.fieldNames(), "the schema has"
+    elif given:
+        names, source = list(given[0]), "row 1 has"
+    else:
+        raise ValueError(
+            "make_df got no rows and no schema, so it cannot tell the columns. "
+            "Pass a schema, such as 'store string, total double'."
+        )
+    for number, row in enumerate(given, start=1):
+        if set(row) != set(names):
+            raise ValueError(
+                f"row {number} has the columns {', '.join(map(repr, row))}, "
+                f"but {source} {', '.join(map(repr, names))}."
+            )
+    if schema is None:
+        for name in names:
+            if all(row[name] is None for row in given):
+                raise ValueError(
+                    f"column {name!r} holds only nulls, so Spark cannot infer its type. "
+                    "Pass a schema, such as 'store string, qty bigint'."
+                )
+    data = [tuple(row[name] for name in names) for row in given]
+    return spark.createDataFrame(data, schema if schema is not None else names)
 
 
 def assert_df_equal(

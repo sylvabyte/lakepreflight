@@ -2,6 +2,7 @@ import traceback
 from pathlib import Path
 
 import pytest
+from pyspark.errors import AnalysisException
 from pyspark.sql import SparkSession
 
 from lakepreflight.errors import NotebookFormatError, UnsupportedFeatureError, WidgetError
@@ -135,3 +136,69 @@ def test_unsupported_magic_is_an_error_before_any_cell_runs(tmp_path: Path) -> N
     with pytest.raises(UnsupportedFeatureError, match="line 5"):
         run(tmp_path, f"open({str(folder / 'ran')!r}, 'w')", "# MAGIC %sh ls")
     assert not (folder / "ran").exists()
+
+
+# SQL cells
+
+
+def sql(*lines: str) -> str:
+    return "\n".join(["# MAGIC %sql", *(f"# MAGIC {line}" for line in lines)])
+
+
+def test_sql_cell_runs_through_spark_and_keeps_the_last_result(tmp_path: Path) -> None:
+    result = run(
+        tmp_path,
+        sql("SELECT 1 AS first;", "SELECT 2 AS second"),
+        "value = _sqldf.collect()[0][0]",
+    )
+    assert result["value"] == 2
+    assert result["_sqldf"].columns == ["second"]
+
+
+def test_python_and_sql_cells_share_temp_views(tmp_path: Path) -> None:
+    result = run(
+        tmp_path,
+        'spark.createDataFrame([("north", 2), ("south", 3)], ["store", "qty"])'
+        '.createOrReplaceTempView("orders")',
+        sql("CREATE OR REPLACE TEMP VIEW totals AS", "SELECT SUM(qty) AS qty FROM orders"),
+        'total = spark.table("totals").collect()[0].qty',
+    )
+    assert result["total"] == 5
+
+
+def test_table_reads_a_temp_view_the_notebook_left_behind(tmp_path: Path) -> None:
+    result = run(tmp_path, sql("CREATE TEMP VIEW answer AS SELECT 42 AS value"))
+    assert result.table("answer").collect()[0].value == 42
+
+
+def test_table_reads_from_the_run_even_if_the_notebook_replaced_spark(tmp_path: Path) -> None:
+    result = run(tmp_path, 'spark.range(1).createTempView("one")', "spark = None")
+    assert result.table("one").count() == 1
+
+
+def test_temp_views_of_one_run_are_not_seen_by_another(tmp_path: Path) -> None:
+    first = run(tmp_path, sql("CREATE TEMP VIEW only_first AS SELECT 1 AS value"))
+    second = run(tmp_path, "pass")
+    assert first.table("only_first").count() == 1
+    with pytest.raises(AnalysisException):
+        second.table("only_first")
+
+
+# Misuse
+
+
+def test_failing_sql_statement_gives_its_notebook_line(tmp_path: Path) -> None:
+    # Line 2 is the magic and line 4 is blank, so the second statement starts on line 5.
+    with pytest.raises(AnalysisException) as error:
+        run(tmp_path, sql("SELECT 1;", "", "SELECT * FROM missing_table"))
+    assert any("notebook.py, line 5" in note for note in error.value.__notes__)
+
+
+def test_sql_that_is_not_valid_gives_its_notebook_line(tmp_path: Path) -> None:
+    with pytest.raises(AnalysisException, match="notebook.py, line 6"):
+        run(tmp_path, "x = 1", sql("SELEC 1"))
+
+
+def test_missing_temp_view_is_an_error(tmp_path: Path) -> None:
+    with pytest.raises(AnalysisException):
+        run(tmp_path, "pass").table("missing_view")

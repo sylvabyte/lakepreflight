@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 from lakepreflight.dbutils import DBUtils
 from lakepreflight.errors import NotebookExit
 from lakepreflight.notebook import Cell, read_cells
+from lakepreflight.paths import PathMap, redirect_paths
 from lakepreflight.session import shared_session
 
 if TYPE_CHECKING:
@@ -61,6 +62,8 @@ def run_notebook(
     notebook = Path(path)
     project = Path.cwd() if project is None else Path(project)
     cells = read_cells(notebook)  # before Spark starts, so format errors come quickly
+    # Spark and dbutils.fs get the same paths and project, so they follow the same rules.
+    path_map = PathMap(paths or {}, project=project)
     dbutils = DBUtils(widgets=widgets, secrets=secrets, paths=paths, project=project)
     # A session of its own, so that temp views from other runs are not visible.
     spark: SparkSession = shared_session(project=project).newSession()
@@ -73,15 +76,17 @@ def run_notebook(
         display=result.displays.append,
         displayHTML=result.html.append,
     )
-    try:
-        for cell in cells:
-            if cell.language == "sql":
-                result.variables["_sqldf"] = run_sql(spark, notebook, cell)
-            else:
-                # Blank lines in front, so that tracebacks show the line in the notebook file.
-                code = compile("\n" * (cell.first_line - 1) + cell.source, str(notebook), "exec")
-                exec(code, result.variables)
-    except NotebookExit as stop:
-        result.exit_value = stop.value
+    # Spark's paths are redirected only during the run, and always put back afterwards.
+    with redirect_paths(path_map):
+        try:
+            for cell in cells:
+                if cell.language == "sql":
+                    result.variables["_sqldf"] = run_sql(spark, notebook, cell)
+                else:
+                    # Blank lines in front, so tracebacks show the line in the notebook file.
+                    source = "\n" * (cell.first_line - 1) + cell.source
+                    exec(compile(source, str(notebook), "exec"), result.variables)
+        except NotebookExit as stop:
+            result.exit_value = stop.value
     result.variables.pop("__builtins__", None)
     return result

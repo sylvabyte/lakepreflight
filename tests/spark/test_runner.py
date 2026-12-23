@@ -2,10 +2,17 @@ import traceback
 from pathlib import Path
 
 import pytest
+from py4j.protocol import Py4JJavaError
 from pyspark.errors import AnalysisException
 from pyspark.sql import SparkSession
+from pyspark.sql.readwriter import DataFrameReader, DataFrameWriter
 
-from lakepreflight.errors import NotebookFormatError, UnsupportedFeatureError, WidgetError
+from lakepreflight.errors import (
+    NotebookFormatError,
+    PathMappingError,
+    UnsupportedFeatureError,
+    WidgetError,
+)
 from lakepreflight.runner import RunResult, run_notebook
 from lakepreflight.session import shared_session
 
@@ -202,3 +209,103 @@ def test_sql_that_is_not_valid_gives_its_notebook_line(tmp_path: Path) -> None:
 def test_missing_temp_view_is_an_error(tmp_path: Path) -> None:
     with pytest.raises(AnalysisException):
         run(tmp_path, "pass").table("missing_view")
+
+
+# Paths
+
+REPO = Path(__file__).resolve().parents[2]  # on Maintainer A's WSL2 laptop, under /mnt/c/
+RAW = "abfss://raw@acct.dfs.core.windows.net"
+GOLD = "abfss://gold@acct.dfs.core.windows.net"
+OTHER = "abfss://other@acct.dfs.core.windows.net"
+PATCHED = [
+    (DataFrameReader, "csv"),
+    (DataFrameReader, "load"),
+    (DataFrameWriter, "parquet"),
+    (DataFrameWriter, "save"),
+    (SparkSession, "sql"),
+]
+
+
+def originals() -> list[object]:
+    return [cls.__dict__.get(name) for cls, name in PATCHED]
+
+
+def lines_in_traceback(error: pytest.ExceptionInfo[BaseException]) -> list[tuple[str, int | None]]:
+    return [(Path(e.filename).name, e.lineno) for e in traceback.extract_tb(error.tb)]
+
+
+def test_spark_and_dbutils_use_the_same_mapped_paths(tmp_path: Path) -> None:
+    # The real repository is the project, so on WSL2 this also covers a project under /mnt/c/.
+    path = write_notebook(
+        tmp_path,
+        f'orders = spark.read.csv("{RAW}/orders.csv", header=True, inferSchema=True)',
+        f'orders.write.parquet("{GOLD}/orders")\nfiles = dbutils.fs.ls("{GOLD}/orders")',
+        f'copied = spark.read.parquet("{GOLD}/orders").count()',
+    )
+    out = tmp_path / "out"
+    result = run_notebook(
+        path, project=REPO, paths={RAW: REPO / "tests" / "spark" / "data", GOLD: out}
+    )
+    assert result["copied"] == 3
+    assert any(info.name.endswith(".parquet") for info in result["files"])
+    assert any(out.joinpath("orders").glob("*.parquet"))
+
+
+def test_sql_cells_read_temp_views_made_from_mapped_paths(tmp_path: Path) -> None:
+    result = run(
+        tmp_path,
+        f'spark.read.csv("{RAW}/orders.csv", header=True).createOrReplaceTempView("orders")',
+        sql("SELECT COUNT(*) AS n FROM orders"),
+        paths={RAW: REPO / "tests" / "spark" / "data"},
+    )
+    assert result["_sqldf"].collect()[0].n == 3
+
+
+def test_patches_are_undone_after_a_run(tmp_path: Path) -> None:
+    before = originals()
+    run(tmp_path, "pass")
+    run(tmp_path, 'dbutils.notebook.exit("early")')
+    assert originals() == before
+
+
+def test_patches_are_undone_after_a_crash(tmp_path: Path) -> None:
+    before = originals()
+    with pytest.raises(RuntimeError):
+        run(tmp_path, "raise RuntimeError('crash')")
+    assert originals() == before
+
+
+# Misuse
+
+
+def test_reading_an_unmapped_path_is_an_error_at_the_notebook_line(tmp_path: Path) -> None:
+    with pytest.raises(PathMappingError, match="not mapped") as error:
+        run(tmp_path, "x = 1", f'spark.read.csv("{OTHER}/a.csv")')
+    assert ("notebook.py", 5) in lines_in_traceback(error)
+
+
+def test_writing_inside_the_project_is_an_error(tmp_path: Path) -> None:
+    with pytest.raises(PathMappingError, match="project folder"):
+        run(
+            tmp_path,
+            f'spark.range(1).write.parquet("{GOLD}/out")',
+            paths={GOLD: tmp_path / "gold"},
+        )
+    assert not (tmp_path / "gold").exists()
+
+
+def test_path_inside_sql_text_is_an_error_with_the_notebook_line(tmp_path: Path) -> None:
+    with pytest.raises(UnsupportedFeatureError, match="cannot redirect") as error:
+        run(
+            tmp_path,
+            sql(f"SELECT * FROM csv.`{RAW}/orders.csv`"),
+            paths={RAW: REPO / "tests" / "spark" / "data"},
+        )
+    assert any("notebook.py, line 3" in note for note in error.value.__notes__)
+
+
+def test_paths_are_not_redirected_after_the_run(tmp_path: Path) -> None:
+    result = run(tmp_path, "pass", paths={RAW: REPO / "tests" / "spark" / "data"})
+    # Spark itself now tries to reach the cloud, which it has no driver for.
+    with pytest.raises(Py4JJavaError, match="azurebfs"):
+        result.session.read.csv(f"{RAW}/orders.csv")

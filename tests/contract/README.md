@@ -13,6 +13,7 @@ Before saving any output here, remove workspace names, user names, email address
 - `cells_notebook.py`: after importing it, and before running it, export it again with **File > Export > Source file** and keep that file, which shows how Databricks split the cells. Then run it the same way.
 - `pip_notebook.py`: run it the same way. It installs the public package `six`, restarts Python, and keeps what it saw in small files in the volume `scratch`, which it removes at the end.
 - `exit_notebook.py`: keep its name `exit_notebook` when importing it. With its widget `case` left at `all`, **Run all** runs the notebook once for each case through `dbutils.notebook.run` and prints the JSON. Choosing one case in the widget runs only that case, as an ordinary interactive run.
+- `job_notebook.py`: run it twice. First as a job, with a notebook task that has the task parameters listed at the top of the notebook, then copy the JSON from the run's output. Then by hand: click **Run all**, type `typed` into the widget `lp_typed`, click **Run all** again and copy the JSON from that second run.
 
 Each answer in the JSON has the ID of its question in the list below.
 

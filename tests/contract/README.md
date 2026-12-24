@@ -35,6 +35,8 @@ Before saving any output here, remove workspace names, user names, email address
 - Does `dbutils.fs.head` read 65,536 bytes by default, and what does it do with a character cut in half at the end? LakePreflight shows a replacement mark.
 - Does the error for a missing path contain `java.io.FileNotFoundException`? LakePreflight's message does.
 - Is `spark.sql.session.timeZone` UTC by default on Databricks, for serverless compute and for clusters? LakePreflight uses UTC.
+- Inside a notebook, does `spark.sql("SELECT TIMESTAMP '2026-12-01 00:00:00' AS t").collect()[0].t` equal `datetime(2026, 12, 1, 0, 0)`? If it does, the notebook's Python turns timestamps into `datetime` values in UTC. LakePreflight's answer depends on the time zone of the computer running the tests: local PySpark gave `00:00` on a computer set to UTC and `09:00` on one set to Tokyo time (seen by hand with PySpark 3.5 and 4.1).
+- Is `spark.sql.ansi.enabled` on or off by default on Free Edition? LakePreflight does not set it, so it follows the PySpark version: off on 3.5, on with 4.0 and 4.1 (seen by hand).
 - Is `_sqldf` set by every `%sql` statement, including ones that return no rows such as `CREATE VIEW`, or only by queries? LakePreflight sets it after every statement, so it holds the result of the last one.
 - In a `%sql` cell, does `:name` get the value of the widget `name`, on which runtime versions, and always as a string? LakePreflight fills it in as a string.
 - Does `'${name}'` in a `%sql` cell still get the widget's value, also inside quotes? LakePreflight raises an error that suggests `:name`.

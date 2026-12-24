@@ -10,6 +10,8 @@ Before saving any output here, remove workspace names, user names, email address
 
 - `contract_notebook.py`: import it into a Databricks workspace, click **Run all** and copy the JSON that the last cell prints. It creates the schema `workspace.lakepreflight_checks` with the volume `scratch` if they are missing, and removes the files it wrote at the end. The secrets questions need a secret scope `lakepreflight_checks` with a key `demo_key` that holds an invented value.
 - `sql_notebook.py`: run it the same way. It defines the widgets `lp_run_date` and `lp_count` and creates temp views only. Its last two `%sql` cells may fail and stop **Run all**; the notebook says what to do then.
+- `cells_notebook.py`: after importing it, and before running it, export it again with **File > Export > Source file** and keep that file, which shows how Databricks split the cells. Then run it the same way.
+- `pip_notebook.py`: run it the same way. It installs the public package `six`, restarts Python, and keeps what it saw in small files in the volume `scratch`, which it removes at the end.
 
 Each answer in the JSON has the ID of its question in the list below.
 

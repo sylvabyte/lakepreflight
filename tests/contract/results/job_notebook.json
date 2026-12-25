@@ -1,0 +1,66 @@
+{
+  "job_run": {
+    "notebook": "job_notebook",
+    "mode": "job",
+    "date": "2026-12-25",
+    "environment": {
+      "spark": "4.2.0",
+      "python": "3.12.3",
+      "runtime": "client.6.10"
+    },
+    "answers": {
+      "widgets_job_param_undefined": {
+        "get_without_defining": {
+          "value": "from job"
+        }
+      },
+      "widgets_value_survives_redefine": {
+        "job_param_after_first_default": {
+          "value": "from job"
+        },
+        "job_param_after_second_default": {
+          "value": "from job"
+        }
+      },
+      "widgets_outside_choices": {
+        "job_param_dropdown_outside": {
+          "value": "c"
+        },
+        "job_param_multiselect_outside": {
+          "value": "c"
+        }
+      },
+      "widgets_job_param_after_remove": {
+        "before_remove": {
+          "value": "from job"
+        },
+        "remove": {
+          "value": null
+        },
+        "defined_again": {
+          "value": "from job"
+        }
+      }
+    }
+  },
+  "interactive_run": {
+    "notebook": "job_notebook",
+    "mode": "interactive",
+    "date": "2026-12-25",
+    "environment": {
+      "spark": "4.2.0",
+      "python": "3.12.3",
+      "runtime": "client.6.10"
+    },
+    "answers": {
+      "widgets_value_survives_redefine": {
+        "typed_after_first_default": {
+          "value": "typed"
+        },
+        "typed_after_second_default": {
+          "value": "typed"
+        }
+      }
+    }
+  }
+}

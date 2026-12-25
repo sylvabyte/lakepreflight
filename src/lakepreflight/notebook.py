@@ -132,12 +132,15 @@ def read_cell(path: Path, block: list[str], first_line: int) -> list[Cell]:
         raise UnsupportedFeatureError(
             f"{path}, line {first_line + start}: {command} is not supported. {fix}"
         )
-    for number, line in enumerate(block, start=first_line):
+    for index, line in enumerate(block):
         is_code = line.strip() and magic_text(line) is None
-        if is_code or (command in INSTALL and not belongs_to_install(code, number - first_line)):
+        # Databricks runs the code that follows %pip in its cell, but not another magic.
+        runs_after_pip = command == "%pip" and index > start and not code[index].startswith("%")
+        belongs = belongs_to_install(code, index) or runs_after_pip
+        if is_code or (command in INSTALL and not belongs):
             raise UnsupportedFeatureError(
-                f"{path}, line {number}: this cell mixes {command} with ordinary code. "
-                "Put them in separate cells."
+                f"{path}, line {first_line + index}: this cell mixes {command} with ordinary "
+                "code. Put them in separate cells."
             )
     if command in MARKDOWN:
         return []
@@ -148,7 +151,14 @@ def read_cell(path: Path, block: list[str], first_line: int) -> list[Cell]:
             "Install the packages this notebook needs in your test environment.",
             stacklevel=3,
         )
-        return []
+        # Blank out what belongs to installing, keeping each line, so line numbers stay right.
+        skipped: list[bool] = []
+        for index in range(len(code)):
+            continues = index > 0 and code[index - 1].rstrip().endswith("\\")
+            skipped.append(skipped[-1] if continues else belongs_to_install(code, index))
+        kept = ("" if skip else text for skip, text in zip(skipped, code, strict=True))
+        source = "\n".join(kept).rstrip()
+        return [Cell(source, first_line)] if source.strip() else []
     # Blank out the command but keep its line, so that line numbers stay right.
     code[start] = code[start].strip().removeprefix(command).lstrip()
     source = "\n".join(code).rstrip()

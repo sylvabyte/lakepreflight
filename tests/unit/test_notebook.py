@@ -381,10 +381,39 @@ def test_install_cell_may_hold_everything_that_belongs_to_installing(tmp_path: P
     assert len(caught) == 1
 
 
-@pytest.mark.parametrize("line", ["# MAGIC import demo", "import demo", "# MAGIC %sh ls"])
+# Contract: pip_code_after_install, checked on Databricks on 2026-12-25. Code exported as
+# `# MAGIC` lines after %pip runs there. A plain line or another magic was not checked.
+def test_code_after_pip_in_the_same_cell_is_kept_as_python(tmp_path: Path) -> None:
+    lines = [
+        "%pip install demo-package \\",
+        "  other-package",
+        "import json",
+        "value = 1 + \\",
+        "  2",
+    ]
+    path = write(tmp_path, HEADER + "".join(f"# MAGIC {line}\n" for line in lines))
+    with pytest.warns(UserWarning, match="line 2: %pip was skipped") as caught:
+        cells = read_cells(path)
+    assert cells == [Cell("\n\nimport json\nvalue = 1 + \\\n  2", first_line=2)]
+    assert len(caught) == 1
+
+
+@pytest.mark.parametrize("line", ["import demo", "# MAGIC %sh ls"])
 def test_other_code_in_an_install_cell_is_not_lost(tmp_path: Path, line: str) -> None:
     path = write(tmp_path, HEADER + f"# MAGIC %pip install demo-package\n{line}\n")
     with pytest.raises(UnsupportedFeatureError, match="line 3: this cell mixes %pip"):
+        read_cells(path)
+
+
+def test_code_before_pip_in_the_same_cell_is_an_error(tmp_path: Path) -> None:
+    path = write(tmp_path, HEADER + "# MAGIC value = 1\n# MAGIC %pip install demo-package\n")
+    with pytest.raises(UnsupportedFeatureError, match="line 2: this cell mixes %pip"):
+        read_cells(path)
+
+
+def test_code_after_restart_python_magic_is_an_error(tmp_path: Path) -> None:
+    path = write(tmp_path, HEADER + "# MAGIC %restart_python\n# MAGIC value = 1\n")
+    with pytest.raises(UnsupportedFeatureError, match="line 3: this cell mixes %restart_python"):
         read_cells(path)
 
 

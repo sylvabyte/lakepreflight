@@ -147,6 +147,15 @@ def test_unsupported_magic_is_an_error_before_any_cell_runs(tmp_path: Path) -> N
     assert not (folder / "ran").exists()
 
 
+# Contract: pip_code_after_install, checked on Databricks on 2026-12-25.
+def test_code_after_pip_in_the_same_cell_runs_and_keeps_its_line(tmp_path: Path) -> None:
+    pip_cell = "# MAGIC %pip install demo-package\n# MAGIC ran = 'yes'\n# MAGIC raise ValueError"
+    with pytest.warns(UserWarning, match="%pip was skipped"):
+        with pytest.raises(ValueError) as caught:
+            run(tmp_path, pip_cell)
+    assert notebook_line(caught) == ("notebook.py", 4)
+
+
 # SQL cells
 
 

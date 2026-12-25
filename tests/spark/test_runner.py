@@ -89,6 +89,20 @@ def test_exit_value_is_none_when_the_notebook_does_not_exit(tmp_path: Path) -> N
     assert run(tmp_path, "pass").exit_value is None
 
 
+# Contract: exit_caught_by_except, checked on Databricks on 2026-12-25. On Databricks nothing
+# catches the exit. Here a bare `except:` or `except BaseException` does, so the run goes on.
+# This difference is kept and documented in tests/contract/README.md.
+@pytest.mark.parametrize("handler", ["except:", "except BaseException:"])
+def test_catch_all_handler_catches_the_exit_unlike_on_databricks(
+    tmp_path: Path, handler: str
+) -> None:
+    code = f'try:\n    dbutils.notebook.exit("ok")\n{handler}\n    caught = True'
+    result = run(tmp_path, code, "later = 1")
+    assert result["caught"] is True
+    assert result["later"] == 1
+    assert result.exit_value is None
+
+
 def test_markdown_cells_are_skipped(tmp_path: Path) -> None:
     result = run(tmp_path, "# MAGIC %md\n# MAGIC # Title", "value = 1")
     assert result["value"] == 1

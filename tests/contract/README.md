@@ -32,8 +32,8 @@ Answers marked **Checked** come from Databricks Free Edition: serverless compute
 - `widgets_outside_choices`: Can a `dropdown` or `multiselect` have a default or a job parameter outside its choices, and can a `multiselect` be empty? LakePreflight raises an error. **Checked 2026-12-25:** a `dropdown` or `multiselect` default outside its choices fails with `DefaultValueNotInChoicesList`, and so does an empty `multiselect` default. A job parameter outside the choices is not checked yet.
 - `widgets_combobox_outside_choices`: Can a `combobox` have a default outside its choices? LakePreflight allows it. **Checked 2026-12-25:** it can.
 - `widgets_non_string`: Do widget defaults and choices that are not strings fail? LakePreflight raises an error. **Checked 2026-12-25:** they fail with a `TypeError`, for defaults and for choices.
-- `secrets_case`: Are secret scope names and keys case-sensitive? LakePreflight treats them as case-sensitive.
-- `secrets_list_shape`: Do `dbutils.secrets.list` and `listScopes` return objects with `key` and `name`? LakePreflight returns such objects.
+- `secrets_case`: Are secret scope names and keys case-sensitive? LakePreflight treats them as case-sensitive. **Not checked:** the 2026-12-25 run had no secret scope. It only showed that a missing scope gives `IllegalArgumentException: Secret does not exist with scope: ... and key: ...`.
+- `secrets_list_shape`: Do `dbutils.secrets.list` and `listScopes` return objects with `key` and `name`? LakePreflight returns such objects. **Not checked:** the 2026-12-25 run had no secret scope, so `list` failed and `listScopes` returned an empty list.
 - `exit_caught_by_except`: Does `except Exception` or a bare `except:` around `dbutils.notebook.exit` catch the exit? In LakePreflight only the bare `except:` does.
 - `exit_non_string`: Does `dbutils.notebook.exit` accept a value that is not a string, or no value? LakePreflight raises an error.
 - `pip_code_after_restart`: Does code after `dbutils.library.restartPython()` in the same cell still run? LakePreflight runs it.

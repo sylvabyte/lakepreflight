@@ -103,6 +103,12 @@ class PathMap:
                 f"{text!r} is not mapped to a local path. Map it in the test, "
                 f"for example paths={{{text!r}: tmp_path / 'data'}}."
             )
+        if path.startswith("/"):
+            raise PathMappingError(
+                f"{text!r} has no scheme, so on Databricks it means a path in the DBFS root, "
+                "not a file on this computer. Map it in the test, "
+                f"for example paths={{{text!r}: tmp_path / 'data'}}."
+            )
         return (self._project / text).resolve()
 
     def _check_write(self, text: str, found: Path) -> None:

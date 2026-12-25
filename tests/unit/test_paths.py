@@ -134,10 +134,29 @@ def test_parent_folder_steps_are_refused(project: Path, out: Path) -> None:
         paths.local(f"{RAW}/orders/../../secrets.txt")
 
 
-def test_local_path_is_read_from_where_it_is(project: Path, tmp_path: Path) -> None:
+def test_file_path_is_read_from_where_it_is(project: Path, tmp_path: Path) -> None:
     paths = PathMap({}, project=project)
-    assert paths.local(tmp_path / "data.csv") == tmp_path.resolve() / "data.csv"
     assert paths.local(f"file:{tmp_path}/data.csv") == tmp_path.resolve() / "data.csv"
+
+
+# Contract: paths_no_scheme, checked on Databricks on 2026-12-25. Databricks reads such a
+# path from the DBFS root, never from the computer's own disk.
+@pytest.mark.parametrize(
+    "path", ["/tmp/orders.csv", "/Workspace/Shared/orders.csv", "/dbfs/tmp/orders.csv"]
+)
+@pytest.mark.parametrize("write", [False, True])
+def test_unmapped_path_without_a_scheme_is_an_error(project: Path, path: str, write: bool) -> None:
+    with pytest.raises(PathMappingError) as caught:
+        PathMap({}, project=project).local(path, write=write)
+    message = str(caught.value)
+    assert repr(path) in message
+    assert "DBFS" in message
+    assert "paths=" in message
+
+
+def test_path_without_a_scheme_can_be_mapped(project: Path, out: Path) -> None:
+    paths = PathMap({"/tmp/orders.csv": out / "orders.csv"}, project=project)
+    assert paths.local("/tmp/orders.csv") == out.resolve() / "orders.csv"
 
 
 def test_relative_paths_are_inside_the_project(project: Path) -> None:
@@ -171,9 +190,10 @@ def test_write_inside_a_mapped_folder_outside_the_project_works(project: Path, o
     assert paths.local(f"{RAW}/gold/sales", write=True) == out.resolve() / "sales"
 
 
-def test_write_to_an_unmapped_local_path_is_an_error(project: Path, tmp_path: Path) -> None:
+def test_write_to_an_unmapped_local_path_is_an_error(project: Path) -> None:
+    # Relative, so the same on every system: a path starting with "/" means DBFS instead.
     with pytest.raises(PathMappingError, match="only inside a mapped folder"):
-        PathMap({}, project=project).local(tmp_path / "anywhere", write=True)
+        PathMap({}, project=project).local("../anywhere", write=True)
 
 
 @pytest.mark.parametrize("where", ["tests/data/orders.csv", "tests/data", "."])

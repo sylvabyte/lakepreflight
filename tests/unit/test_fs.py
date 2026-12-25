@@ -104,6 +104,13 @@ def test_paths_from_ls_of_a_volume_work_in_other_calls(volume_fs: Fs, out: Path)
     assert (out / "copy.csv").read_bytes() == b"abc"
 
 
+# Contract: paths_no_scheme, checked on Databricks on 2026-12-25.
+@pytest.mark.parametrize("call", ["ls", "head", "rm"])
+def test_unmapped_path_without_a_scheme_is_an_error(fs: Fs, call: str) -> None:
+    with pytest.raises(PathMappingError, match="DBFS"):
+        getattr(fs, call)("/tmp/orders.csv")
+
+
 def test_ls_of_an_unmapped_volume_is_an_error(volume_fs: Fs) -> None:
     with pytest.raises(PathMappingError):
         volume_fs.ls("dbfs:/Volumes/main/other/files")

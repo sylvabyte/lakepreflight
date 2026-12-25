@@ -156,6 +156,36 @@ def test_code_after_pip_in_the_same_cell_runs_and_keeps_its_line(tmp_path: Path)
     assert notebook_line(caught) == ("notebook.py", 4)
 
 
+# Contract: pip_code_after_restart, checked on Databricks on 2026-12-25. After the cell
+# that calls restartPython(), every earlier variable is gone.
+def test_restart_python_clears_variables_after_its_cell(tmp_path: Path) -> None:
+    with pytest.warns(UserWarning, match="restartPython"):
+        result = run(
+            tmp_path,
+            "import json\nbefore = 1",
+            "dbutils.library.restartPython()\nafter = 2",
+            "kept = sorted(name for name in globals() if not name.startswith('__'))\ndisplay(1)",
+        )
+    assert result["kept"] == ["dbutils", "display", "displayHTML", "spark"]
+    assert result.displays == [1]
+    with pytest.raises(KeyError):
+        result["before"]
+
+
+def test_variable_from_before_restart_python_is_an_error(tmp_path: Path) -> None:
+    with pytest.warns(UserWarning, match="restartPython"):
+        with pytest.raises(NameError, match="before") as caught:
+            run(tmp_path, "before = 1", "dbutils.library.restartPython()", "print(before)")
+    assert notebook_line(caught) == ("notebook.py", 8)
+
+
+def test_restart_python_inside_a_pip_cell_is_skipped(tmp_path: Path) -> None:
+    pip_cell = "# MAGIC %pip install demo-package\n# MAGIC dbutils.library.restartPython()"
+    with pytest.warns(UserWarning, match="%pip was skipped"):
+        result = run(tmp_path, "before = 1", pip_cell)
+    assert result["before"] == 1
+
+
 # SQL cells
 
 

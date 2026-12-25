@@ -142,13 +142,14 @@ def run_notebook(
     spark: SparkSession = shared_session(project=project).newSession()
 
     result = RunResult(variables={}, session=spark)
-    result.variables.update(
-        __name__="__main__",
-        spark=spark,
-        dbutils=dbutils,
-        display=result.displays.append,
-        displayHTML=result.html.append,
-    )
+    provided = {
+        "__name__": "__main__",
+        "spark": spark,
+        "dbutils": dbutils,
+        "display": result.displays.append,
+        "displayHTML": result.html.append,
+    }
+    result.variables.update(provided)
     # Spark's paths are redirected only during the run, and always put back afterwards.
     # So is the active session, for notebooks that ask Spark for it instead of using `spark`.
     with redirect_paths(path_map), made_active(spark):
@@ -163,6 +164,11 @@ def run_notebook(
                     # Blank lines in front, so tracebacks show the line in the notebook file.
                     source = "\n" * (cell.first_line - 1) + cell.source
                     exec(compile(source, str(notebook), "exec"), result.variables)
+                    if dbutils.library._restart_requested:
+                        # Databricks forgets every variable when Python restarts after the cell.
+                        dbutils.library._restart_requested = False
+                        result.variables.clear()
+                        result.variables.update(provided)
         except NotebookExit as stop:
             result.exit_value = stop.value
     result.variables.pop("__builtins__", None)

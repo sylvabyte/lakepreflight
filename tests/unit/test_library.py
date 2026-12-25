@@ -16,6 +16,14 @@ def test_restart_python_is_skipped_with_a_warning_that_says_what_to_do() -> None
     assert caught[0].filename == __file__  # points at the caller, not at LakePreflight
 
 
+def test_restart_python_asks_the_runner_to_clear_variables() -> None:
+    library = DBUtils().library
+    assert library._restart_requested is False
+    with pytest.warns(UserWarning, match="cleared after this cell"):
+        library.restartPython()
+    assert library._restart_requested is True
+
+
 # Misuse
 
 

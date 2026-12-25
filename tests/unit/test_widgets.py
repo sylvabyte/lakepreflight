@@ -86,6 +86,15 @@ def test_combobox_accepts_a_value_outside_its_choices() -> None:
     assert widgets.get("store") == "west"
 
 
+# Contract: widgets_outside_choices, checked on Databricks on 2026-12-25. A job parameter
+# outside a dropdown's or multiselect's choices is accepted, so a value from the test is too.
+@pytest.mark.parametrize("kind", FIXED_CHOICES)
+def test_value_from_the_test_outside_the_choices_is_accepted(kind: str) -> None:
+    widgets = DBUtils(widgets={"store": "west"}).widgets
+    getattr(widgets, kind)("store", "north", ["north", "south"])
+    assert widgets.get("store") == "west"
+
+
 def test_changing_the_result_of_get_all_does_not_change_the_widgets() -> None:
     widgets = DBUtils(widgets={"store": "north"}).widgets
     widgets.getAll()["store"] = "south"
@@ -160,19 +169,6 @@ def test_default_outside_the_choices_is_an_error(kind: str, supplied: dict[str, 
     widgets = DBUtils(widgets=supplied).widgets
     with pytest.raises(WidgetError, match=r"'west'.*'north', 'south'"):
         getattr(widgets, kind)("store", "west", ["north", "south"])
-
-
-@pytest.mark.parametrize("kind", FIXED_CHOICES)
-def test_value_from_the_test_outside_the_choices_is_an_error(kind: str) -> None:
-    widgets = DBUtils(widgets={"store": "west"}).widgets
-    with pytest.raises(WidgetError, match=r"'west'.*'north', 'south'"):
-        getattr(widgets, kind)("store", "north", ["north", "south"])
-
-
-def test_dropdown_holds_only_one_choice() -> None:
-    widgets = DBUtils(widgets={"store": "north,south"}).widgets
-    with pytest.raises(WidgetError, match="'north,south'"):
-        widgets.dropdown("store", "north", ["north", "south"])
 
 
 def test_unsupported_widget_call_is_an_error() -> None:

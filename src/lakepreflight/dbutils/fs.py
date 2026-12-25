@@ -87,7 +87,9 @@ class Fs(Part):
     def rm(self, dir: str, recurse: bool = False) -> bool:
         local = self._existing(dir, write=True)
         if local.is_dir() and not local.is_symlink():
-            self._check_recurse("rm", dir, recurse)
+            # Databricks removes an empty folder without recurse=True, but not a full one.
+            if any(local.iterdir()):
+                self._check_recurse("rm", dir, recurse)
             shutil.rmtree(local)
         else:
             local.unlink()

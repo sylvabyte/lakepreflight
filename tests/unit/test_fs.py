@@ -214,9 +214,20 @@ def test_rm_of_an_empty_folder_in_the_project_is_an_error(fs: Fs, project: Path)
     assert (project / "tests" / "data" / "empty").exists()
 
 
-def test_rm_of_a_missing_path_is_an_error(fs: Fs) -> None:
-    with pytest.raises(FileSystemError, match="java.io.FileNotFoundException"):
-        fs.rm(f"{GOLD}/missing")
+# Contract: fs_rm_missing, checked on Databricks on 2026-12-25.
+@pytest.mark.parametrize("recurse", [False, True])
+def test_rm_of_a_missing_path_returns_false(fs: Fs, recurse: bool) -> None:
+    assert fs.rm(f"{GOLD}/missing", recurse=recurse) is False
+
+
+def test_rm_of_a_missing_path_in_the_project_is_an_error(fs: Fs) -> None:
+    with pytest.raises(PathMappingError, match="project folder"):
+        fs.rm(f"{RAW}/missing")
+
+
+def test_rm_of_a_missing_unmapped_path_is_an_error(fs: Fs) -> None:
+    with pytest.raises(PathMappingError):
+        fs.rm("abfss://other@acct.dfs.core.windows.net/missing")
 
 
 def test_rm_in_the_project_is_an_error(fs: Fs, project: Path) -> None:

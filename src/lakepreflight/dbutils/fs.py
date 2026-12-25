@@ -85,7 +85,9 @@ class Fs(Part):
         return True
 
     def rm(self, dir: str, recurse: bool = False) -> bool:
-        local = self._existing(dir, write=True)
+        local = self._paths.local(dir, write=True)
+        if not local.exists() and not local.is_symlink():
+            return False  # Databricks returns False for a missing path instead of failing
         if local.is_dir() and not local.is_symlink():
             # Databricks removes an empty folder without recurse=True, but not a full one.
             if any(local.iterdir()):

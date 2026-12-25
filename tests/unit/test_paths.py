@@ -93,6 +93,40 @@ def test_unmapped_cloud_path_is_an_error_that_says_what_to_do(project: Path, pat
     assert "paths=" in message
 
 
+# Databricks lists /Volumes/... as dbfs:/Volumes/... (contract: fs_ls_shape, 2026-12-25).
+@pytest.mark.parametrize("key", ["/Volumes/main/raw/files", "dbfs:/Volumes/main/raw/files"])
+@pytest.mark.parametrize(
+    "path", ["/Volumes/main/raw/files/a.csv", "dbfs:/Volumes/main/raw/files/a.csv"]
+)
+def test_volume_paths_match_with_or_without_dbfs(
+    project: Path, out: Path, key: str, path: str
+) -> None:
+    paths = PathMap({key: out}, project=project)
+    assert paths.local(path) == out.resolve() / "a.csv"
+    assert paths.local(path, write=True) == out.resolve() / "a.csv"
+
+
+def test_longest_key_wins_across_both_volume_spellings(project: Path, out: Path) -> None:
+    paths = PathMap({"dbfs:": out / "dbfs", "/Volumes/main": out / "main"}, project=project)
+    assert paths.local("dbfs:/Volumes/main/a.csv") == out.resolve() / "main" / "a.csv"
+    assert paths.local("dbfs:/other/b.csv") == out.resolve() / "dbfs" / "other" / "b.csv"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "dbfs:/Volumes/main/other/a.csv",
+        "dbfs:/Volumesx/main/raw/files/a.csv",
+        "dbfs:/Volumes/main/raw/files/../../other/a.csv",
+    ],
+    ids=["unmapped", "lookalike", "parent-steps"],
+)
+def test_volume_paths_with_dbfs_follow_the_same_rules(project: Path, out: Path, path: str) -> None:
+    paths = PathMap({"/Volumes/main/raw/files": out}, project=project)
+    with pytest.raises(PathMappingError):
+        paths.local(path)
+
+
 def test_parent_folder_steps_are_refused(project: Path, out: Path) -> None:
     # Otherwise a path could reach files outside the mapped folder.
     paths = PathMap({f"{RAW}/orders": out}, project=project)

@@ -44,10 +44,12 @@ class Fs(Part):
     # `builtins.list`, because `list` alone could mean a method in this class.
     def ls(self, dir: str) -> builtins.list[FileInfo]:
         local = self._existing(dir)
+        # Databricks lists /Volumes/... as dbfs:/Volumes/...; other paths come back as given.
+        shown = "dbfs:" + dir if dir.startswith("/Volumes/") else dir
         if local.is_file():
-            return [file_info(dir, local)]
+            return [file_info(shown, local)]
         children = sorted(local.iterdir(), key=lambda child: child.name)
-        return [file_info(child_path(dir, child.name), child) for child in children]
+        return [file_info(child_path(shown, child.name), child) for child in children]
 
     def head(self, file: str, maxBytes: int = 65536) -> str:
         if not isinstance(maxBytes, int) or isinstance(maxBytes, bool) or maxBytes < 1:

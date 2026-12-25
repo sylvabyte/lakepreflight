@@ -75,6 +75,40 @@ def test_ls_of_a_file_gives_that_file(fs: Fs) -> None:
     assert (found.path, found.name, found.size) == (f"{RAW}/orders.csv", "orders.csv", 18)
 
 
+VOLUME = "/Volumes/main/default/files"
+
+
+@pytest.fixture
+def volume_fs(project: Path, out: Path) -> Fs:
+    return Fs(PathMap({VOLUME: out}, project=project))
+
+
+# Contract: fs_ls_shape, checked on Databricks on 2026-12-25.
+def test_ls_of_a_volume_gives_dbfs_paths(volume_fs: Fs, out: Path) -> None:
+    make(out / "a.csv")
+    (out / "sub").mkdir()
+    found = volume_fs.ls(VOLUME)
+    assert [(f.path, f.name) for f in found] == [
+        (f"dbfs:{VOLUME}/a.csv", "a.csv"),
+        (f"dbfs:{VOLUME}/sub/", "sub/"),
+    ]
+    assert [f.path for f in volume_fs.ls(f"{VOLUME}/a.csv")] == [f"dbfs:{VOLUME}/a.csv"]
+    assert [f.path for f in volume_fs.ls(f"dbfs:{VOLUME}")][0] == f"dbfs:{VOLUME}/a.csv"
+
+
+def test_paths_from_ls_of_a_volume_work_in_other_calls(volume_fs: Fs, out: Path) -> None:
+    make(out / "a.csv", b"abc")
+    listed = volume_fs.ls(VOLUME)[0].path
+    assert volume_fs.head(listed) == "abc"
+    assert volume_fs.cp(listed, f"dbfs:{VOLUME}/copy.csv") is True
+    assert (out / "copy.csv").read_bytes() == b"abc"
+
+
+def test_ls_of_an_unmapped_volume_is_an_error(volume_fs: Fs) -> None:
+    with pytest.raises(PathMappingError):
+        volume_fs.ls("dbfs:/Volumes/main/other/files")
+
+
 def test_ls_of_an_empty_folder_is_empty(fs: Fs) -> None:
     assert fs.ls(GOLD) == []
 

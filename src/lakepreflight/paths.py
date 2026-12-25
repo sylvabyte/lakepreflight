@@ -23,6 +23,15 @@ def clean(path: str) -> str:
     return path[:start] + re.sub("/{2,}", "/", path[start:]).rstrip("/")
 
 
+def spellings(path: str) -> tuple[str, ...]:
+    """Return the ways of writing `path`: Databricks takes dbfs:/Volumes/... as /Volumes/..."""
+    if path.startswith("dbfs:/Volumes/"):
+        return path, path.removeprefix("dbfs:")
+    if path.startswith("/Volumes/"):
+        return path, "dbfs:" + path
+    return (path,)
+
+
 def is_cloud(path: str) -> bool:
     return bool(SCHEME.match(path)) or any(
         path == root or path.startswith(root + "/") for root in CLOUD_ROOTS
@@ -78,15 +87,16 @@ class PathMap:
 
         for key in sorted(self._targets, key=len, reverse=True):
             prefix = key if key.endswith("/") else key + "/"
-            if path == key or path.startswith(prefix):
-                rest = path[len(key) :].strip("/")
-                parts = rest.split("/") if rest else []
-                if ".." in parts:
-                    raise PathMappingError(
-                        f"{text!r} contains '..', which could reach files outside the folder "
-                        "it is mapped to. Write the path without it."
-                    )
-                return self._targets[key].joinpath(*parts)
+            for spelling in spellings(path):
+                if spelling == key or spelling.startswith(prefix):
+                    rest = spelling[len(key) :].strip("/")
+                    parts = rest.split("/") if rest else []
+                    if ".." in parts:
+                        raise PathMappingError(
+                            f"{text!r} contains '..', which could reach files outside the "
+                            "folder it is mapped to. Write the path without it."
+                        )
+                    return self._targets[key].joinpath(*parts)
 
         if is_cloud(path):
             raise PathMappingError(

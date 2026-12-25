@@ -36,13 +36,29 @@ def test_exit_is_not_an_error() -> None:
     assert not issubclass(NotebookExit, LakePreflightError)
 
 
+# Contract: exit_non_string, checked on Databricks on 2026-12-25.
+@pytest.mark.parametrize(
+    ("value", "text"),
+    [(5, "5"), (None, "None"), ({"a": 1}, "{'a': 1}")],
+    ids=["int", "none", "dict"],
+)
+def test_exit_turns_a_value_that_is_not_a_string_into_text(value: Any, text: str) -> None:
+    with pytest.raises(NotebookExit) as stop:
+        DBUtils().notebook.exit(value)
+    assert stop.value.value == text
+
+
 # Misuse
 
 
-@pytest.mark.parametrize("value", [5, None, {"rows": 3}])
-def test_exit_value_that_is_not_a_string_is_an_error_that_says_what_to_do(value: Any) -> None:
-    with pytest.raises(UnsupportedFeatureError, match=r"dbutils\.notebook\.exit.*str\(\)"):
-        DBUtils().notebook.exit(value)
+def test_exit_without_a_value_is_an_error() -> None:
+    with pytest.raises(TypeError):
+        DBUtils().notebook.exit()  # type: ignore[call-arg]
+
+
+def test_exit_with_two_values_is_an_error() -> None:
+    with pytest.raises(TypeError):
+        DBUtils().notebook.exit("ok", "more")  # type: ignore[call-arg]
 
 
 @pytest.mark.parametrize("name", ["run", "getContext", "entry_point"])

@@ -10,17 +10,17 @@ Before saving any output here, remove workspace names, user names, email address
 
 - `contract_notebook.py`: import it into a Databricks workspace, click **Run all** and copy the JSON that the last cell prints. It creates the schema `workspace.lakepreflight_checks` with the volume `scratch` if they are missing, and removes the files it wrote at the end. The secrets questions need a secret scope `lakepreflight_checks` with a key `demo_key` that holds an invented value.
 - `sql_notebook.py`: run it the same way. It defines the widgets `lp_run_date` and `lp_count` and creates temp views only. Its last two `%sql` cells may fail and stop **Run all**; the notebook says what to do then.
-- `cells_notebook.py`: after importing it, and before running it, export it again with **File > Export > Source file** and keep that file, which shows how Databricks split the cells. Then run it the same way.
+- `cells_notebook.py`: run it the same way. Two of its cells fail with a `SyntaxError`, which is part of the answer; after each, run the remaining cells one at a time. Exporting the imported notebook does not show how Databricks split the cells, because the export gives back the same text.
 - `pip_notebook.py`: run it the same way. It installs the public package `six`, restarts Python, and keeps what it saw in small files in the volume `scratch`, which it removes at the end.
 - `exit_notebook.py`: keep its name `exit_notebook` when importing it. With its widget `case` left at `all`, **Run all** runs the notebook once for each case through `dbutils.notebook.run` and prints the JSON. Choosing one case in the widget runs only that case, as an ordinary interactive run.
 - `job_notebook.py`: run it twice. First as a job, with a notebook task that has the task parameters listed at the top of the notebook, then copy the JSON from the run's output. Then by hand: click **Run all**, type `typed` into the widget `lp_typed`, click **Run all** again and copy the JSON from that second run.
 
-Each answer in the JSON has the ID of its question in the list below.
+Each answer in the JSON has the ID of its question in the list below. The cleaned answers are saved in `results/`, one file per notebook. What could only be seen on screen, such as an error that stopped the run, is added by hand under `seen_on_screen`.
 
 ## To check on real Databricks
 
-- `cells_command_in_string`: Does a `# COMMAND ----------` line inside a multi-line string start a new cell? LakePreflight assumes it does.
-- `cells_magic_mixed_with_python`: What happens when one cell mixes a magic such as `%md` with ordinary Python code? LakePreflight raises an error.
+- `cells_command_in_string`: Does a `# COMMAND ----------` line inside a multi-line string start a new cell? LakePreflight assumes it does. **Checked 2026-12-25 on Free Edition: it does.** The string is cut into two cells, and the first fails with a `SyntaxError`.
+- `cells_magic_mixed_with_python`: What happens when one cell mixes a magic such as `%md` with ordinary Python code? LakePreflight raises an error. **Checked 2026-12-25 on Free Edition:** when the magic comes first, the whole cell is markdown, and the Python line is shown as text and never runs, with no error. When Python comes first, the cell stays Python with the `# MAGIC ` prefixes removed, and fails with a `SyntaxError`.
 - `pip_code_after_install`: Does ordinary code in the same cell as `%pip` run after the install? LakePreflight raises an error.
 - `widgets_job_param_undefined`: Does `dbutils.widgets.get` return a job parameter that the notebook never defined as a widget? LakePreflight returns it.
 - `widgets_job_param_after_remove`: After `dbutils.widgets.remove`, does a job parameter come back when the widget is defined again? LakePreflight brings it back.

@@ -3,10 +3,9 @@
 # MAGIC # LakePreflight contract checks: cells
 # MAGIC
 # MAGIC Checks how Databricks splits a source file into cells. Import it into a Databricks
-# MAGIC workspace, then, **before running it**, export it again with **File > Export > Source
-# MAGIC file** and keep that file: it shows exactly how Databricks split the cells. Then click
-# MAGIC **Run all** and copy the JSON that the last cell prints. Each answer's ID matches a line
-# MAGIC of `tests/contract/README.md`.
+# MAGIC workspace, click **Run all** and copy the JSON that the last cell prints. Each answer's
+# MAGIC ID matches a line of `tests/contract/README.md`. Two cells are expected to fail with a
+# MAGIC `SyntaxError`: each time, copy the error and run the remaining cells one at a time.
 
 # COMMAND ----------
 

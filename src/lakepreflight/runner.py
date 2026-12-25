@@ -155,7 +155,10 @@ def run_notebook(
         try:
             for cell in cells:
                 if cell.language == "sql":
-                    result.variables["_sqldf"] = run_sql(spark, notebook, cell, dbutils.widgets)
+                    frame = run_sql(spark, notebook, cell, dbutils.widgets)
+                    # As on Databricks: only a cell's last statement, if it returns columns.
+                    if cell.ends_cell and frame.columns:
+                        result.variables["_sqldf"] = frame
                 else:
                     # Blank lines in front, so tracebacks show the line in the notebook file.
                     source = "\n" * (cell.first_line - 1) + cell.source

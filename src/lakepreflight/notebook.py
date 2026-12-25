@@ -2,7 +2,7 @@
 
 import re
 import warnings
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from lakepreflight.errors import NotebookFormatError, UnsupportedFeatureError
@@ -44,6 +44,9 @@ class Cell:
     source: str
     first_line: int  # position in the notebook file, counting from 1
     language: str = "python"  # or "sql"
+    # False for a SQL statement that another statement of the same notebook cell follows.
+    # Left out of comparisons: it only tells the runner where a notebook cell ends.
+    ends_cell: bool = field(default=True, compare=False)
 
 
 def read_source(path: Path) -> str:
@@ -97,7 +100,9 @@ def split_sql(path: Path, sql: str, first_line: int) -> list[Cell]:
                 f"{path}, line {line}: LakePreflight cannot run SQL scripts (BEGIN ... END) yet. "
                 "For now, run the statements separately, or move the logic to Python."
             )
-        cells.append(Cell(sql[start:end], line, "sql"))
+        cells.append(Cell(sql[start:end], line, "sql", ends_cell=False))
+    if cells:
+        cells[-1] = replace(cells[-1], ends_cell=True)
     return cells
 
 

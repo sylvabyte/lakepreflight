@@ -253,6 +253,24 @@ def sql_cells(folder: Path, sql: str) -> list[Cell]:
     return read_cells(write(folder, HEADER + "\n".join(lines) + "\n"))
 
 
+def test_only_the_last_statement_of_a_sql_cell_ends_it(tmp_path: Path) -> None:
+    text = (
+        HEADER
+        + "# MAGIC %sql\n# MAGIC SELECT 1;\n# MAGIC SELECT 2"
+        + SEPARATOR
+        + "# MAGIC %sql\n# MAGIC SELECT 3"
+        + SEPARATOR
+        + "a = 1\n"
+    )
+    cells = read_cells(write(tmp_path, text))
+    assert [(cell.source, cell.ends_cell) for cell in cells] == [
+        ("SELECT 1", False),
+        ("SELECT 2", True),
+        ("SELECT 3", True),
+        ("a = 1", True),
+    ]
+
+
 def test_cells_are_python_unless_they_say_otherwise(tmp_path: Path) -> None:
     assert read_cells(write(tmp_path, HEADER + "a = 1"))[0].language == "python"
 

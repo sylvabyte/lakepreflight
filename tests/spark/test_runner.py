@@ -164,6 +164,33 @@ def test_sql_cell_runs_through_spark_and_keeps_the_last_result(tmp_path: Path) -
     assert result["_sqldf"].columns == ["second"]
 
 
+# Contract: sql_sqldf, checked on Databricks on 2026-12-25. Only a cell whose last
+# statement returns columns sets _sqldf.
+def test_sqldf_is_kept_after_a_cell_that_only_creates_a_view(tmp_path: Path) -> None:
+    result = run(
+        tmp_path,
+        sql("SELECT 'query' AS marker"),
+        sql("CREATE OR REPLACE TEMP VIEW numbers AS SELECT 1 AS x"),
+    )
+    assert result["_sqldf"].collect()[0].marker == "query"
+
+
+def test_sqldf_is_kept_after_a_cell_that_ends_with_a_view(tmp_path: Path) -> None:
+    result = run(
+        tmp_path,
+        sql("SELECT 'earlier cell' AS marker"),
+        sql("SELECT 'same cell' AS marker;", "CREATE TEMP VIEW numbers AS SELECT 1 AS x"),
+    )
+    assert result["_sqldf"].collect()[0].marker == "earlier cell"
+    assert result.table("numbers").collect()[0].x == 1
+
+
+def test_sqldf_is_not_set_when_no_sql_cell_returns_columns(tmp_path: Path) -> None:
+    result = run(tmp_path, sql("CREATE OR REPLACE TEMP VIEW numbers AS SELECT 1 AS x"))
+    with pytest.raises(KeyError, match="no variable '_sqldf'"):
+        result["_sqldf"]
+
+
 def test_python_and_sql_cells_share_temp_views(tmp_path: Path) -> None:
     result = run(
         tmp_path,

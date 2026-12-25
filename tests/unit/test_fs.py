@@ -268,10 +268,39 @@ def test_cp_of_a_missing_path_is_an_error(fs: Fs) -> None:
         fs.cp(f"{GOLD}/missing.csv", f"{GOLD}/copy.csv")
 
 
-def test_cp_onto_an_existing_folder_is_an_error(fs: Fs, out: Path) -> None:
+# Contract: fs_file_onto_existing, checked on Databricks on 2026-12-25.
+def test_cp_of_a_file_onto_an_existing_folder_puts_it_inside(fs: Fs, out: Path) -> None:
     (out / "folder").mkdir()
+    assert fs.cp(f"{RAW}/orders.csv", f"{GOLD}/folder") is True
+    assert (out / "folder" / "orders.csv").read_bytes() == b"store,qty\nnorth,2\n"
+
+
+def test_cp_of_a_file_into_a_folder_replaces_a_file_of_that_name(fs: Fs, out: Path) -> None:
+    make(out / "folder" / "orders.csv", b"old")
+    assert fs.cp(f"{RAW}/orders.csv", f"{GOLD}/folder") is True
+    assert (out / "folder" / "orders.csv").read_bytes() == b"store,qty\nnorth,2\n"
+
+
+def test_cp_of_a_file_into_a_folder_holding_a_folder_of_that_name_is_an_error(
+    fs: Fs, out: Path
+) -> None:
+    (out / "folder" / "orders.csv").mkdir(parents=True)
     with pytest.raises(FileSystemError, match="is a folder"):
         fs.cp(f"{RAW}/orders.csv", f"{GOLD}/folder")
+
+
+def test_cp_of_a_file_into_a_folder_cannot_write_through_a_link_into_the_project(
+    fs: Fs, out: Path, project: Path
+) -> None:
+    make(out / "orders.csv", b"changed")
+    try:
+        (out / "folder").mkdir()
+        (out / "folder" / "orders.csv").symlink_to(project / "tests" / "data" / "orders.csv")
+    except OSError:  # Windows may need extra permission to create one
+        pytest.skip("this machine cannot create symbolic links")
+    with pytest.raises(PathMappingError, match="project folder"):
+        fs.cp(f"{GOLD}/orders.csv", f"{GOLD}/folder")
+    assert (project / "tests" / "data" / "orders.csv").read_bytes() == b"store,qty\nnorth,2\n"
 
 
 def test_cp_of_a_folder_into_itself_is_an_error(fs: Fs, out: Path) -> None:
@@ -310,9 +339,20 @@ def test_mv_of_a_missing_path_is_an_error(fs: Fs) -> None:
         fs.mv(f"{GOLD}/missing.csv", f"{GOLD}/moved.csv")
 
 
-def test_mv_onto_an_existing_folder_is_an_error(fs: Fs, out: Path) -> None:
-    make(out / "a.csv")
+# Contract: fs_file_onto_existing, checked on Databricks on 2026-12-25.
+def test_mv_of_a_file_onto_an_existing_folder_puts_it_inside(fs: Fs, out: Path) -> None:
+    make(out / "a.csv", b"a")
     (out / "folder").mkdir()
+    assert fs.mv(f"{GOLD}/a.csv", f"{GOLD}/folder") is True
+    assert (out / "folder" / "a.csv").read_bytes() == b"a"
+    assert not (out / "a.csv").exists()
+
+
+def test_mv_of_a_file_into_a_folder_holding_a_folder_of_that_name_is_an_error(
+    fs: Fs, out: Path
+) -> None:
+    make(out / "a.csv")
+    (out / "folder" / "a.csv").mkdir(parents=True)
     with pytest.raises(FileSystemError, match="is a folder"):
         fs.mv(f"{GOLD}/a.csv", f"{GOLD}/folder")
     assert (out / "a.csv").exists()

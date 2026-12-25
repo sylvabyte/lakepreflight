@@ -140,9 +140,12 @@ class Fs(Part):
             if target.resolve().is_relative_to(source.resolve()):
                 raise FileSystemError(f"dbutils.fs.{name} cannot put {from_!r} into itself.")
         elif target.is_dir():
-            raise FileSystemError(
-                f"{to!r} is a folder. Give dbutils.fs.{name} the full path of the new file."
-            )
+            # Databricks puts a file inside a folder that already exists. The new path is
+            # checked again, because the folder may hold a link with the file's name.
+            to = child_path(to, source.name)
+            target = self._paths.local(to, write=True)
+            if target.is_dir():
+                raise FileSystemError(f"{to!r} is a folder, so dbutils.fs.{name} cannot write it.")
         return source, target
 
     @staticmethod

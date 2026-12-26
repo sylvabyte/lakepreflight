@@ -255,6 +255,54 @@ def file_onto(op, target_is_folder):
     return run
 
 
+def file_into_taken(op, taken_by):
+    """Put a file into a folder that already holds a file or folder with the same name."""
+
+    def run():
+        base = path("taken", f"{op}_{taken_by}")
+        src, dst = f"{base}/source.txt", f"{base}/target"
+        inside = f"{dst}/source.txt"
+        dbutils.fs.put(src, "new")
+        if taken_by == "file":
+            dbutils.fs.put(inside, "old")
+        else:
+            dbutils.fs.put(f"{inside}/inner.txt", "old")
+        returned = getattr(dbutils.fs, op)(src, dst)
+        if taken_by == "file":
+            found = dbutils.fs.head(inside)
+        else:
+            found = [short(e.path) for e in dbutils.fs.ls(inside)]
+        return {"returned": returned, "source_left": exists(src), "inside_now": found}
+
+    return run
+
+
+def listed_path():
+    """The path of prefix/a.txt as dbutils.fs.ls gives it."""
+    dbutils.fs.put(path("prefix", "a.txt"), "abc", True)
+    return next(e.path for e in dbutils.fs.ls(path("prefix")) if e.name == "a.txt")
+
+
+def with_prefix(*parts):
+    return "dbfs:" + path(*parts)
+
+
+def cp_from_prefix():
+    returned = dbutils.fs.cp(with_prefix("prefix", "a.txt"), path("prefix", "b.txt"))
+    return {"returned": returned, "read_back": dbutils.fs.head(path("prefix", "b.txt"))}
+
+
+def put_with_prefix():
+    returned = dbutils.fs.put(with_prefix("prefix", "c.txt"), "def", True)
+    return {"returned": returned, "read_back": dbutils.fs.head(path("prefix", "c.txt"))}
+
+
+def spark_write_with_prefix():
+    frame = spark.createDataFrame([("ghi",)], ["value"])
+    frame.write.mode("overwrite").text(with_prefix("prefix", "out"))
+    return [r.value for r in spark.read.text(path("prefix", "out")).collect()]
+
+
 def cp_recurse_merge():
     src, dst = path("merge", "source"), path("merge", "target")
     dbutils.fs.put(f"{src}/a.txt", "new a")
@@ -326,6 +374,24 @@ check(
     cp_onto_file=file_onto("cp", False),
     mv_onto_file=file_onto("mv", False),
 )
+check(
+    "fs_file_into_folder_name_taken",
+    **{
+        f"{op}_name_taken_by_{taken_by}": file_into_taken(op, taken_by)
+        for op in ("cp", "mv")
+        for taken_by in ("file", "folder")
+    },
+)
+check(
+    "fs_volumes_dbfs_prefix",
+    listed=lambda: short(listed_path()),
+    head_of_listed_path=lambda: dbutils.fs.head(listed_path()),
+    ls_with_prefix=lambda: sorted(short(e.path) for e in dbutils.fs.ls(with_prefix("prefix"))),
+    cp_from_prefix=cp_from_prefix,
+    put_with_prefix=put_with_prefix,
+    spark_read_listed_path=lambda: [r.value for r in spark.read.text(listed_path()).collect()],
+    spark_write_with_prefix=spark_write_with_prefix,
+)
 check("fs_cp_recurse_merge", cp=cp_recurse_merge)
 check("fs_put_parents", put=put_parents)
 check(
@@ -361,6 +427,34 @@ check(
     spark_read_text=lambda: [r.value for r in spark.read.text(TMP_FILE).collect()],
 )
 os.remove(TMP_FILE)
+
+# COMMAND ----------
+
+# MAGIC %md
+# MAGIC ## Relative paths
+# MAGIC
+# MAGIC Writes a file next to this notebook with Python, then asks `dbutils.fs` and Spark for the
+# MAGIC same relative path. Errors show which path each one tried. This notebook's folder is
+# MAGIC recorded as `<notebook folder>`.
+
+# COMMAND ----------
+
+RELATIVE = "lakepreflight_relative.txt"
+here = os.getcwd()
+with open(RELATIVE, "w", encoding="utf-8") as f:
+    f.write("notebook folder\n")
+
+check(
+    "paths_relative",
+    python_open=lambda: open(RELATIVE, encoding="utf-8").read(),
+    dbutils_fs_head=lambda: dbutils.fs.head(RELATIVE),
+    dbutils_fs_ls=lambda: [e.path for e in dbutils.fs.ls(RELATIVE)],
+    spark_read_text=lambda: [r.value for r in spark.read.text(RELATIVE).collect()],
+)
+os.remove(RELATIVE)
+answers["paths_relative"] = json.loads(
+    json.dumps(answers["paths_relative"]).replace(here, "<notebook folder>")
+)
 
 # COMMAND ----------
 

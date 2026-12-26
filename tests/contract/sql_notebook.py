@@ -7,7 +7,8 @@
 # MAGIC Each answer's ID matches a line of `tests/contract/README.md`.
 # MAGIC
 # MAGIC It defines two widgets, `lp_run_date` and `lp_count`, and removes them at the end. It
-# MAGIC creates only temp views, and drops them at the end.
+# MAGIC creates temp views and one small table, `workspace.lakepreflight_checks.lp_sqldf_insert`,
+# MAGIC and drops them all at the end.
 
 # COMMAND ----------
 
@@ -49,6 +50,12 @@ def sqldf():
     if df is None:
         return "not set"
     return {"columns": df.columns, "rows": [r.asDict() for r in df.limit(3).collect()]}
+
+
+def sqldf_columns():
+    """Like sqldf, but without rows, which could name other tables in the workspace."""
+    df = globals().get("_sqldf")
+    return "not set" if df is None else {"columns": df.columns}
 
 
 environment = {
@@ -118,6 +125,51 @@ check("sql_sqldf", after_query_then_view_in_one_cell=sqldf)
 # COMMAND ----------
 
 # MAGIC %md
+# MAGIC ## `_sqldf` after other statements
+# MAGIC
+# MAGIC Before each `%sql` cell below, a Python cell clears `_sqldf`, so "not set" afterwards
+# MAGIC means that statement did not set it. Only column names are recorded for `SHOW TABLES`
+# MAGIC and `DESCRIBE`. The table `lp_sqldf_insert` is created for `INSERT INTO` and dropped at
+# MAGIC the end.
+
+# COMMAND ----------
+
+spark.sql("CREATE SCHEMA IF NOT EXISTS workspace.lakepreflight_checks")
+spark.sql("CREATE OR REPLACE TABLE workspace.lakepreflight_checks.lp_sqldf_insert (x INT)")
+globals().pop("_sqldf", None)
+
+# COMMAND ----------
+
+# MAGIC %sql
+# MAGIC SHOW TABLES IN workspace.lakepreflight_checks
+
+# COMMAND ----------
+
+check("sql_sqldf_other_statements", show_tables=sqldf_columns)
+globals().pop("_sqldf", None)
+
+# COMMAND ----------
+
+# MAGIC %sql
+# MAGIC DESCRIBE lp_sql_view
+
+# COMMAND ----------
+
+check("sql_sqldf_other_statements", describe=sqldf_columns)
+globals().pop("_sqldf", None)
+
+# COMMAND ----------
+
+# MAGIC %sql
+# MAGIC INSERT INTO workspace.lakepreflight_checks.lp_sqldf_insert VALUES (1), (2)
+
+# COMMAND ----------
+
+check("sql_sqldf_other_statements", insert_into=sqldf)
+
+# COMMAND ----------
+
+# MAGIC %md
 # MAGIC ## Widget values in SQL
 # MAGIC
 # MAGIC `typeof` shows whether a value arrives as a string. `lp_count` holds `5`, which looks
@@ -175,6 +227,7 @@ check("sql_dollar_param", without_quotes=sqldf)
 
 spark.catalog.dropTempView("lp_sql_view")
 spark.catalog.dropTempView("lp_sql_view_2")
+spark.sql("DROP TABLE IF EXISTS workspace.lakepreflight_checks.lp_sqldf_insert")
 dbutils.widgets.removeAll()
 
 print(

@@ -3,7 +3,8 @@
 # MAGIC # LakePreflight contract checks: `%pip` and `restartPython()`
 # MAGIC
 # MAGIC Checks whether code in the same cell as `%pip install` runs, and whether code after
-# MAGIC `dbutils.library.restartPython()` in the same cell runs. Import it into a Databricks
+# MAGIC `dbutils.library.restartPython()` in the same cell runs, and what a restart forgets,
+# MAGIC also when `restartPython()` is inside a `%pip` cell. Import it into a Databricks
 # MAGIC workspace, click **Run all** and copy the JSON that the last cell prints. Each answer's ID
 # MAGIC matches a line of `tests/contract/README.md`.
 # MAGIC
@@ -42,11 +43,27 @@ before_restart = "set"
 
 dbutils.library.restartPython()
 dbutils.fs.put("/Volumes/workspace/lakepreflight_checks/scratch/pip/after_restart", "ran")
+set_after_restart = "set"
 
 # COMMAND ----------
 
 RUN = "/Volumes/workspace/lakepreflight_checks/scratch/pip"
 dbutils.fs.put(f"{RUN}/variables_kept_after_restart", str("before_restart" in globals()))
+dbutils.fs.put(f"{RUN}/variable_set_after_restart_kept", str("set_after_restart" in globals()))
+
+before_pip_restart = "set"
+
+# COMMAND ----------
+
+# MAGIC %pip install --quiet six
+# MAGIC dbutils.library.restartPython()
+
+# COMMAND ----------
+
+RUN = "/Volumes/workspace/lakepreflight_checks/scratch/pip"
+dbutils.fs.put(
+    f"{RUN}/variables_kept_after_restart_in_pip_cell", str("before_pip_restart" in globals())
+)
 
 # COMMAND ----------
 
@@ -80,6 +97,12 @@ answers = {
     "pip_code_after_restart": {
         "code_after_restart_ran": marker("after_restart"),
         "variables_kept_after_restart": marker("variables_kept_after_restart"),
+    },
+    "pip_variables_set_after_restart": {
+        "variable_set_after_restart_kept": marker("variable_set_after_restart_kept"),
+        "variables_kept_after_restart_in_pip_cell": marker(
+            "variables_kept_after_restart_in_pip_cell"
+        ),
     },
 }
 dbutils.fs.rm(RUN, recurse=True)

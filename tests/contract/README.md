@@ -9,7 +9,7 @@ Before saving any output here, remove workspace names, user names, email address
 ## Notebooks
 
 - `contract_notebook.py`: import it into a Databricks workspace, click **Run all** and copy the JSON that the last cell prints. It creates the schema `workspace.lakepreflight_checks` with the volume `scratch` if they are missing, and removes the files it wrote at the end. The secrets questions need a secret scope `lakepreflight_checks` with a key `demo_key` that holds an invented value.
-- `sql_notebook.py`: run it the same way. It defines the widgets `lp_run_date` and `lp_count` and creates temp views only. Its last two `%sql` cells may fail and stop **Run all**; the notebook says what to do then.
+- `sql_notebook.py`: run it the same way. It defines the widgets `lp_run_date` and `lp_count`, and creates temp views and one small table in `workspace.lakepreflight_checks`, which it drops at the end. Its last two `%sql` cells may fail and stop **Run all**; the notebook says what to do then.
 - `cells_notebook.py`: run it the same way. Two of its cells fail with a `SyntaxError`, which is part of the answer; after each, run the remaining cells one at a time. Exporting the imported notebook does not show how Databricks split the cells, because the export gives back the same text.
 - `pip_notebook.py`: run it the same way. It installs the public package `six`, restarts Python, and keeps what it saw in small files in the volume `scratch`, which it removes at the end.
 - `exit_notebook.py`: keep its name `exit_notebook` when importing it. With its widget `case` left at `all`, **Run all** runs the notebook once for each case through `dbutils.notebook.run` and prints the JSON. Choosing one case in the widget runs only that case, as an ordinary interactive run.

@@ -16,6 +16,12 @@
 # MAGIC   | `lp_removed` | `from job` |
 # MAGIC   | `lp_choice` | `c` |
 # MAGIC   | `lp_multi` | `c` |
+# MAGIC   | `lp_choice_empty` | (leave empty) |
+# MAGIC   | `lp_choice_two` | `a,b` |
+# MAGIC   | `lp_multi_empty` | (leave empty) |
+# MAGIC
+# MAGIC   If the job page refuses a parameter with an empty value, leave that one out and say so
+# MAGIC   with the JSON.
 # MAGIC
 # MAGIC - **Interactively.** Click **Run all**. Type `typed` into the widget `lp_typed` at the
 # MAGIC   top, then click **Run all** again, and copy the JSON from that second run.
@@ -97,6 +103,12 @@ if mode == "job":
         "widgets_outside_choices",
         job_param_dropdown_outside=define_and_get("dropdown", "lp_choice", "a", ["a", "b"]),
         job_param_multiselect_outside=define_and_get("multiselect", "lp_multi", "a", ["a", "b"]),
+    )
+    check(
+        "widgets_parameter_any_text",
+        dropdown_empty=define_and_get("dropdown", "lp_choice_empty", "a", ["a", "b"]),
+        dropdown_two_choices=define_and_get("dropdown", "lp_choice_two", "a", ["a", "b"]),
+        multiselect_empty=define_and_get("multiselect", "lp_multi_empty", "a", ["a", "b"]),
     )
     check(
         "widgets_job_param_after_remove",

@@ -1,5 +1,6 @@
 import traceback
 import warnings
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -258,6 +259,60 @@ def test_sqldf_is_not_set_when_no_sql_cell_returns_columns(tmp_path: Path) -> No
     result = run(tmp_path, sql("CREATE OR REPLACE TEMP VIEW numbers AS SELECT 1 AS x"))
     with pytest.raises(KeyError, match="no variable '_sqldf'"):
         result["_sqldf"]
+
+
+@pytest.fixture
+def insert_table(tmp_path: Path) -> Iterator[str]:
+    """A table for INSERT, dropped afterwards: tables, unlike temp views, outlive a run."""
+    name = "lakepreflight_insert_check"
+    yield name
+    shared_session(project=tmp_path).sql(f"DROP TABLE IF EXISTS {name}")
+
+
+def make_table(name: str) -> str:
+    return f'spark.sql("CREATE TABLE {name} (x INT) USING parquet")'
+
+
+# Contract: sql_sqldf_other_statements, checked on Databricks on 2026-12-26. After an INSERT,
+# _sqldf holds num_affected_rows and num_inserted_rows, which local Spark does not give.
+@pytest.mark.parametrize("use", ["_sqldf.collect()", "_sqldf.columns", "_sqldf['x']"])
+def test_sqldf_after_insert_is_an_error_when_used(
+    tmp_path: Path, insert_table: str, use: str
+) -> None:
+    insert = sql("-- two rows", f"INSERT INTO {insert_table} VALUES (1), (2)")
+    with pytest.raises(UnsupportedFeatureError) as caught:
+        run(tmp_path, make_table(insert_table), sql("SELECT 'earlier' AS marker"), insert, use)
+    message = str(caught.value)
+    assert "notebook.py, line 11" in message  # the INSERT, after its comment
+    assert "num_affected_rows" in message
+    assert "COUNT(*)" in message
+
+
+def test_sqldf_after_insert_is_an_error_when_the_test_uses_it(
+    tmp_path: Path, insert_table: str
+) -> None:
+    result = run(tmp_path, make_table(insert_table), sql(f"INSERT INTO {insert_table} VALUES (1)"))
+    with pytest.raises(UnsupportedFeatureError, match="INSERT"):
+        result["_sqldf"].count()
+
+
+def test_insert_without_using_sqldf_runs(tmp_path: Path, insert_table: str) -> None:
+    result = run(
+        tmp_path,
+        make_table(insert_table),
+        sql(f"INSERT INTO {insert_table} VALUES (1), (2)"),
+        f'rows = spark.table("{insert_table}").count()',
+    )
+    assert result["rows"] == 2
+
+
+def test_sqldf_is_set_when_a_query_follows_an_insert(tmp_path: Path, insert_table: str) -> None:
+    result = run(
+        tmp_path,
+        make_table(insert_table),
+        sql(f"INSERT INTO {insert_table} VALUES (1);", "SELECT 'after insert' AS marker"),
+    )
+    assert result["_sqldf"].collect()[0].marker == "after insert"
 
 
 def test_python_and_sql_cells_share_temp_views(tmp_path: Path) -> None:

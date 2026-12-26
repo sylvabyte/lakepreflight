@@ -71,6 +71,46 @@ def widget_values(sql: str, widgets: Widgets) -> dict[str, str]:
     return {name: widgets.get(name) for name in names}
 
 
+INSERT = re.compile(r"\s*INSERT\b", re.IGNORECASE)
+
+
+class InsertResult:
+    """Stands in for `_sqldf` after a `%sql` cell that ends with INSERT.
+
+    Databricks then holds the counts `num_affected_rows` and `num_inserted_rows` in `_sqldf`,
+    which local Spark does not give, so any use of it raises an error that says so.
+    """
+
+    def __init__(self, where: str) -> None:
+        self._where = where
+
+    def _refuse(self) -> UnsupportedFeatureError:
+        return UnsupportedFeatureError(
+            f"{self._where}: after this INSERT, Databricks holds the counts num_affected_rows "
+            "and num_inserted_rows in _sqldf, which LakePreflight cannot give. Count the rows "
+            "with a query instead, such as SELECT COUNT(*) FROM the table."
+        )
+
+    def __getattr__(self, name: str) -> Any:
+        raise self._refuse()
+
+    def __getitem__(self, key: object) -> Any:
+        raise self._refuse()
+
+    def __repr__(self) -> str:
+        return f"<_sqldf after the INSERT at {self._where}, which LakePreflight cannot give>"
+
+
+def insert_result(notebook: Path, cell: Cell) -> InsertResult | None:
+    """The stand-in for `_sqldf` if the statement is an INSERT, else None."""
+    code = without_comments(cell.source, hide_quoted=True)
+    if not INSERT.match(code):
+        return None
+    start = len(code) - len(code.lstrip())
+    line = cell.first_line + code.count("\n", 0, start)  # INSERT itself, after any comments
+    return InsertResult(f"{notebook}, line {line}")
+
+
 def run_sql(spark: "SparkSession", notebook: Path, cell: Cell, widgets: Widgets) -> "DataFrame":
     try:
         args = widget_values(cell.source, widgets)
@@ -160,6 +200,8 @@ def run_notebook(
                     # As on Databricks: only a cell's last statement, if it returns columns.
                     if cell.ends_cell and frame.columns:
                         result.variables["_sqldf"] = frame
+                    elif cell.ends_cell and (stand_in := insert_result(notebook, cell)):
+                        result.variables["_sqldf"] = stand_in
                 else:
                     # Blank lines in front, so tracebacks show the line in the notebook file.
                     source = "\n" * (cell.first_line - 1) + cell.source

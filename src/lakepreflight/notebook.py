@@ -113,7 +113,6 @@ def belongs_to_install(code: list[str], index: int) -> bool:
         text == ""
         or text.startswith("#")
         or text.split()[0] in INSTALL
-        or text == "dbutils.library.restartPython()"
         or (index > 0 and code[index - 1].rstrip().endswith("\\"))  # continues the line above
     )
 

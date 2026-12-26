@@ -373,12 +373,21 @@ def test_install_cell_may_hold_everything_that_belongs_to_installing(tmp_path: P
         "",
         "%pip install third-package",
         "%restart_python",
-        "dbutils.library.restartPython()",
     ]
     text = "".join(f"# MAGIC {line}\n" for line in lines)
     with pytest.warns(UserWarning) as caught:
         assert read_cells(write(tmp_path, HEADER + text)) == []
     assert len(caught) == 1
+
+
+# Contract: pip_variables_set_after_restart, checked on Databricks on 2026-12-26. It
+# restarts Python there, so it must run here too and not be skipped with the install.
+def test_restart_python_after_pip_in_the_same_cell_is_kept_as_python(tmp_path: Path) -> None:
+    lines = ["%pip install demo-package", "dbutils.library.restartPython()"]
+    path = write(tmp_path, HEADER + "".join(f"# MAGIC {line}\n" for line in lines))
+    with pytest.warns(UserWarning, match="line 2: %pip was skipped"):
+        cells = read_cells(path)
+    assert cells == [Cell("\ndbutils.library.restartPython()", first_line=2)]
 
 
 # Contract: pip_code_after_install, checked on Databricks on 2026-12-25. Code exported as

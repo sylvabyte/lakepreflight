@@ -193,11 +193,27 @@ def test_variable_from_before_restart_python_is_an_error(tmp_path: Path) -> None
     assert notebook_line(caught) == ("notebook.py", 8)
 
 
-def test_restart_python_inside_a_pip_cell_is_skipped(tmp_path: Path) -> None:
-    pip_cell = "# MAGIC %pip install demo-package\n# MAGIC dbutils.library.restartPython()"
-    with pytest.warns(UserWarning, match="%pip was skipped"):
-        result = run(tmp_path, "before = 1", pip_cell)
-    assert result["before"] == 1
+PIP_AND_RESTART = "# MAGIC %pip install demo-package\n# MAGIC dbutils.library.restartPython()"
+
+
+# Contract: pip_variables_set_after_restart, checked on Databricks on 2026-12-26. A
+# restartPython() in a %pip cell restarts Python too, so earlier variables are gone.
+def test_restart_python_inside_a_pip_cell_clears_variables(tmp_path: Path) -> None:
+    with pytest.warns(UserWarning) as caught:
+        result = run(tmp_path, "before = 1", PIP_AND_RESTART, "after = 2")
+    messages = [str(warning.message) for warning in caught]
+    assert any("%pip was skipped" in message for message in messages)
+    assert any("restartPython" in message for message in messages)
+    assert result["after"] == 2
+    with pytest.raises(KeyError):
+        result["before"]
+
+
+def test_variable_from_before_a_pip_cell_restart_is_an_error(tmp_path: Path) -> None:
+    with pytest.warns(UserWarning, match="%pip was skipped|restartPython"):
+        with pytest.raises(NameError, match="before") as caught:
+            run(tmp_path, "before = 1", PIP_AND_RESTART, "print(before)")
+    assert notebook_line(caught) == ("notebook.py", 9)
 
 
 # SQL cells

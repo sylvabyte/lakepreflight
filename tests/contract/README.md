@@ -17,6 +17,8 @@ Before saving any output here, remove workspace names, user names, email address
 
 Each answer in the JSON has the ID of its question in the list below. The cleaned answers are saved in `results/`, one file per notebook. What could only be seen on screen, such as an error that stopped the run, is added by hand under `seen_on_screen`.
 
+`tests/unit/test_contract_records.py` runs with the other tests and checks these records. Every question below needs one status. A question marked **Checked** needs an answer from that date in `results/`, and a question marked Not checked yet must not have one. The saved files must hold no email addresses, long IDs, tokens, storage addresses or user folders. Cleaning by hand is still needed for names, which the check cannot spot.
+
 ## To check on real Databricks
 
 Answers marked **Checked** come from Databricks Free Edition: serverless compute, Spark 4.2.0 through Spark Connect, Python 3.12.3 (environment `client.6.10`). Files were checked in a Unity Catalog volume, because Free Edition turns off the DBFS root. The JSON for each answer is in `results/`.

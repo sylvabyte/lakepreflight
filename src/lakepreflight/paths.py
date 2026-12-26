@@ -46,7 +46,8 @@ class PathMap:
     """Local paths for the paths a notebook uses, with the rules that keep test data safe.
 
     `project` is the user's repository. Nothing may be written inside it, because it holds
-    committed test data. Relative local paths are relative to it.
+    committed test data. Relative paths in the test's mapping are relative to it. A relative
+    path in the notebook must be mapped, as it never means a local file on Databricks.
     """
 
     def __init__(
@@ -78,7 +79,10 @@ class PathMap:
             return (self._project / name).resolve()
 
         path = clean(text)
-        if not SCHEME.match(path) and not path.startswith("dbfs:"):
+        local_path = not SCHEME.match(path) and not path.startswith("dbfs:")
+        # Path.is_absolute() also accepts C:\... on Windows, where redirected paths look so.
+        relative = local_path and not text.startswith("/") and not Path(text).is_absolute()
+        if local_path and not relative:
             # A path that is already inside a mapped folder stays as it is. This also keeps
             # a project under /mnt/c/ on WSL2 from being taken for a Databricks mount.
             local = (self._project / text).resolve()
@@ -108,6 +112,12 @@ class PathMap:
                 f"{text!r} has no scheme, so on Databricks it means a path in the DBFS root, "
                 "not a file on this computer. Map it in the test, "
                 f"for example paths={{{text!r}: tmp_path / 'data'}}."
+            )
+        if relative:
+            raise PathMappingError(
+                f"{text!r} is a relative path. On Databricks, dbutils.fs takes it as a path in "
+                "the DBFS root and spark.read refuses it, so it never means a file next to the "
+                f"notebook. Map it in the test, for example paths={{{text!r}: tmp_path / 'data'}}."
             )
         return (self._project / text).resolve()
 

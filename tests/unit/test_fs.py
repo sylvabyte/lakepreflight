@@ -111,6 +111,13 @@ def test_unmapped_path_without_a_scheme_is_an_error(fs: Fs, call: str) -> None:
         getattr(fs, call)("/tmp/orders.csv")
 
 
+# Contract: paths_relative, checked on Databricks on 2026-12-26.
+@pytest.mark.parametrize("call", ["ls", "head", "rm"])
+def test_unmapped_relative_path_is_an_error(fs: Fs, call: str) -> None:
+    with pytest.raises(PathMappingError, match="relative"):
+        getattr(fs, call)("orders.csv")
+
+
 def test_ls_of_an_unmapped_volume_is_an_error(volume_fs: Fs) -> None:
     with pytest.raises(PathMappingError):
         volume_fs.ls("dbfs:/Volumes/main/other/files")

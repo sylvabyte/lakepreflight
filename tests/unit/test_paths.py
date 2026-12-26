@@ -159,10 +159,29 @@ def test_path_without_a_scheme_can_be_mapped(project: Path, out: Path) -> None:
     assert paths.local("/tmp/orders.csv") == out.resolve() / "orders.csv"
 
 
-def test_relative_paths_are_inside_the_project(project: Path) -> None:
+def test_relative_mapping_target_is_inside_the_project(project: Path) -> None:
     paths = PathMap({f"{RAW}/orders": "tests/data"}, project=project)
     assert paths.local(f"{RAW}/orders/a.csv") == project.resolve() / "tests" / "data" / "a.csv"
-    assert paths.local("tests/data/b.csv") == project.resolve() / "tests" / "data" / "b.csv"
+
+
+# Contract: paths_relative, checked on Databricks on 2026-12-26. dbutils.fs reads a relative
+# path from the DBFS root and spark.read refuses it, so it never means a file in the project.
+@pytest.mark.parametrize("path", ["orders.csv", "./data/orders.csv", "tests/data/b.csv"])
+@pytest.mark.parametrize("write", [False, True])
+def test_unmapped_relative_path_is_an_error(project: Path, path: str, write: bool) -> None:
+    # tests/data/b.csv is inside a mapped folder, and is still refused.
+    paths = PathMap({f"{RAW}/orders": "tests/data"}, project=project)
+    with pytest.raises(PathMappingError) as caught:
+        paths.local(path, write=write)
+    message = str(caught.value)
+    assert repr(path) in message
+    assert "relative" in message
+    assert "paths=" in message
+
+
+def test_relative_path_can_be_mapped(project: Path, out: Path) -> None:
+    paths = PathMap({"data/orders.csv": out / "orders.csv"}, project=project)
+    assert paths.local("data/orders.csv") == out.resolve() / "orders.csv"
 
 
 def test_each_path_is_redirected_only_once(project: Path, out: Path) -> None:
@@ -190,10 +209,11 @@ def test_write_inside_a_mapped_folder_outside_the_project_works(project: Path, o
     assert paths.local(f"{RAW}/gold/sales", write=True) == out.resolve() / "sales"
 
 
-def test_write_to_an_unmapped_local_path_is_an_error(project: Path) -> None:
-    # Relative, so the same on every system: a path starting with "/" means DBFS instead.
+def test_write_to_an_unmapped_local_path_is_an_error(project: Path, tmp_path: Path) -> None:
+    # A file: path, because a path that starts with "/" means DBFS and a relative one is
+    # refused before the write rule. as_posix() gives file:C:/... on Windows.
     with pytest.raises(PathMappingError, match="only inside a mapped folder"):
-        PathMap({}, project=project).local("../anywhere", write=True)
+        PathMap({}, project=project).local("file:" + (tmp_path / "anywhere").as_posix(), write=True)
 
 
 @pytest.mark.parametrize("where", ["tests/data/orders.csv", "tests/data", "."])

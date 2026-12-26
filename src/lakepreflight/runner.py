@@ -4,7 +4,7 @@ import os
 import re
 import warnings
 from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import chdir, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -172,7 +172,8 @@ def run_notebook(
     The notebook runs as ordinary code on this machine, with the same access as the test.
     `project` is the user's repository, the current folder unless given.
     """
-    notebook = Path(path)
+    # Resolved now, because the run changes folder, where a relative path would point elsewhere.
+    notebook = Path(path).resolve()
     project = Path.cwd() if project is None else Path(project)
     cells = read_cells(notebook)  # before Spark starts, so format errors come quickly
     # Spark and dbutils.fs get the same paths and project, so they follow the same rules.
@@ -192,7 +193,9 @@ def run_notebook(
     result.variables.update(provided)
     # Spark's paths are redirected only during the run, and always put back afterwards.
     # So is the active session, for notebooks that ask Spark for it instead of using `spark`.
-    with redirect_paths(path_map), made_active(spark):
+    # The run happens in the notebook's folder, where Databricks reads open("config.json").
+    # The current folder belongs to the whole process, so it is put back even after an error.
+    with redirect_paths(path_map), made_active(spark), chdir(notebook.parent):
         try:
             for cell in cells:
                 if cell.language == "sql":

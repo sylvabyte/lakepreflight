@@ -90,6 +90,69 @@ def test_exit_value_is_none_when_the_notebook_does_not_exit(tmp_path: Path) -> N
     assert run(tmp_path, "pass").exit_value is None
 
 
+@pytest.fixture
+def elsewhere(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Run the test from a folder other than the notebook's, as pytest usually does."""
+    folder = tmp_path / "elsewhere"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    return folder
+
+
+def notebook_in_its_folder(tmp_path: Path, *cells: str) -> Path:
+    folder = tmp_path / "notebooks"
+    folder.mkdir()
+    (folder / "config.json").write_text('{"store": "north"}', encoding="utf-8")
+    return write_notebook(folder, *cells)
+
+
+# Contract: paths_relative, checked on Databricks on 2026-12-26. Python's open() reads a
+# relative path from the notebook's folder there, so the run happens in that folder here.
+def test_open_with_a_relative_path_reads_next_to_the_notebook(
+    tmp_path: Path, elsewhere: Path
+) -> None:
+    notebook = notebook_in_its_folder(
+        tmp_path, "import json, os\nconfig = json.load(open('config.json'))\nhere = os.getcwd()"
+    )
+    result = run_notebook(notebook, project=tmp_path)
+    assert result["config"] == {"store": "north"}
+    assert Path(result["here"]) == notebook.parent.resolve()
+
+
+@pytest.mark.parametrize(
+    "code",
+    ["pass", "raise ValueError('stopped')", 'dbutils.notebook.exit("ok")'],
+    ids=["finished", "failed", "exited"],
+)
+def test_the_folder_is_put_back_after_the_run(tmp_path: Path, elsewhere: Path, code: str) -> None:
+    notebook = notebook_in_its_folder(tmp_path, code)
+    try:
+        run_notebook(notebook, project=tmp_path)
+    except ValueError:
+        pass
+    assert Path.cwd() == elsewhere.resolve()
+
+
+def test_traceback_names_the_notebook_by_its_full_path_when_given_a_relative_one(
+    tmp_path: Path, elsewhere: Path
+) -> None:
+    notebook = notebook_in_its_folder(elsewhere, "x = 1", "raise ValueError('stopped')")
+    with pytest.raises(ValueError) as caught:
+        run_notebook("notebooks/notebook.py", project=tmp_path)
+    entry = traceback.extract_tb(caught.tb)[-1]
+    assert Path(entry.filename) == notebook.resolve()
+    assert entry.line == "raise ValueError('stopped')"
+
+
+def test_relative_open_does_not_read_from_where_pytest_runs(
+    tmp_path: Path, elsewhere: Path
+) -> None:
+    (elsewhere / "only_here.txt").write_text("wrong folder", encoding="utf-8")
+    notebook = notebook_in_its_folder(tmp_path, "open('only_here.txt').read()")
+    with pytest.raises(FileNotFoundError, match="only_here.txt"):
+        run_notebook(notebook, project=tmp_path)
+
+
 # Contract: exit_caught_by_except, checked on Databricks on 2026-12-25. On Databricks nothing
 # catches the exit. Here a bare `except:` or `except BaseException` does, so the run goes on.
 # This difference is kept and documented in tests/contract/README.md.

@@ -121,7 +121,32 @@ def test_temp_views_still_work(spark: SparkSession, paths: PathMap) -> None:
         assert spark.table("lakepreflight_stores").count() == 2
 
 
+# Contract: fs_volumes_dbfs_prefix, checked on Databricks on 2026-12-26. Spark reads and
+# writes dbfs:/Volumes/... as the same files as /Volumes/..., whichever spelling is mapped.
+@pytest.mark.parametrize("key", ["/Volumes/main/raw/files", "dbfs:/Volumes/main/raw/files"])
+def test_volume_is_read_and_written_with_either_spelling(
+    spark: SparkSession, project: Path, out: Path, key: str
+) -> None:
+    volume = key.removeprefix("dbfs:")
+    mapping = {key: project / "tests" / "data", "/Volumes/main/gold/files": out}
+    with redirect_paths(PathMap(mapping, project=project)):
+        for path in (f"{volume}/orders.csv", f"dbfs:{volume}/orders.csv"):
+            assert spark.read.csv(path, header=True).count() == 2
+        stores(spark).write.parquet("dbfs:/Volumes/main/gold/files/stores")
+        assert spark.read.parquet("/Volumes/main/gold/files/stores").count() == 2
+    assert (out / "stores" / "_SUCCESS").exists()
+
+
 # Paths the notebook may not use
+
+
+@pytest.mark.parametrize("path", ["/Volumes/main/other/a.csv", "dbfs:/Volumes/main/other/a.csv"])
+def test_reading_an_unmapped_volume_is_an_error_with_either_spelling(
+    spark: SparkSession, project: Path, path: str
+) -> None:
+    paths = PathMap({"/Volumes/main/raw/files": project / "tests" / "data"}, project=project)
+    with redirect_paths(paths), pytest.raises(PathMappingError, match="Volumes/main/other"):
+        spark.read.csv(path)
 
 
 @pytest.mark.parametrize(

@@ -4,7 +4,7 @@ import os
 import re
 import warnings
 from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import chdir, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -71,6 +71,46 @@ def widget_values(sql: str, widgets: Widgets) -> dict[str, str]:
     return {name: widgets.get(name) for name in names}
 
 
+INSERT = re.compile(r"\s*INSERT\b", re.IGNORECASE)
+
+
+class InsertResult:
+    """Stands in for `_sqldf` after a `%sql` cell that ends with INSERT.
+
+    Databricks then holds the counts `num_affected_rows` and `num_inserted_rows` in `_sqldf`,
+    which local Spark does not give, so any use of it raises an error that says so.
+    """
+
+    def __init__(self, where: str) -> None:
+        self._where = where
+
+    def _refuse(self) -> UnsupportedFeatureError:
+        return UnsupportedFeatureError(
+            f"{self._where}: after this INSERT, Databricks holds the counts num_affected_rows "
+            "and num_inserted_rows in _sqldf, which LakePreflight cannot give. Count the rows "
+            "with a query instead, such as SELECT COUNT(*) FROM the table."
+        )
+
+    def __getattr__(self, name: str) -> Any:
+        raise self._refuse()
+
+    def __getitem__(self, key: object) -> Any:
+        raise self._refuse()
+
+    def __repr__(self) -> str:
+        return f"<_sqldf after the INSERT at {self._where}, which LakePreflight cannot give>"
+
+
+def insert_result(notebook: Path, cell: Cell) -> InsertResult | None:
+    """The stand-in for `_sqldf` if the statement is an INSERT, else None."""
+    code = without_comments(cell.source, hide_quoted=True)
+    if not INSERT.match(code):
+        return None
+    start = len(code) - len(code.lstrip())
+    line = cell.first_line + code.count("\n", 0, start)  # INSERT itself, after any comments
+    return InsertResult(f"{notebook}, line {line}")
+
+
 def run_sql(spark: "SparkSession", notebook: Path, cell: Cell, widgets: Widgets) -> "DataFrame":
     try:
         args = widget_values(cell.source, widgets)
@@ -132,7 +172,8 @@ def run_notebook(
     The notebook runs as ordinary code on this machine, with the same access as the test.
     `project` is the user's repository, the current folder unless given.
     """
-    notebook = Path(path)
+    # Resolved now, because the run changes folder, where a relative path would point elsewhere.
+    notebook = Path(path).resolve()
     project = Path.cwd() if project is None else Path(project)
     cells = read_cells(notebook)  # before Spark starts, so format errors come quickly
     # Spark and dbutils.fs get the same paths and project, so they follow the same rules.
@@ -142,24 +183,37 @@ def run_notebook(
     spark: SparkSession = shared_session(project=project).newSession()
 
     result = RunResult(variables={}, session=spark)
-    result.variables.update(
-        __name__="__main__",
-        spark=spark,
-        dbutils=dbutils,
-        display=result.displays.append,
-        displayHTML=result.html.append,
-    )
+    provided = {
+        "__name__": "__main__",
+        "spark": spark,
+        "dbutils": dbutils,
+        "display": result.displays.append,
+        "displayHTML": result.html.append,
+    }
+    result.variables.update(provided)
     # Spark's paths are redirected only during the run, and always put back afterwards.
     # So is the active session, for notebooks that ask Spark for it instead of using `spark`.
-    with redirect_paths(path_map), made_active(spark):
+    # The run happens in the notebook's folder, where Databricks reads open("config.json").
+    # The current folder belongs to the whole process, so it is put back even after an error.
+    with redirect_paths(path_map), made_active(spark), chdir(notebook.parent):
         try:
             for cell in cells:
                 if cell.language == "sql":
-                    result.variables["_sqldf"] = run_sql(spark, notebook, cell, dbutils.widgets)
+                    frame = run_sql(spark, notebook, cell, dbutils.widgets)
+                    # As on Databricks: only a cell's last statement, if it returns columns.
+                    if cell.ends_cell and frame.columns:
+                        result.variables["_sqldf"] = frame
+                    elif cell.ends_cell and (stand_in := insert_result(notebook, cell)):
+                        result.variables["_sqldf"] = stand_in
                 else:
                     # Blank lines in front, so tracebacks show the line in the notebook file.
                     source = "\n" * (cell.first_line - 1) + cell.source
                     exec(compile(source, str(notebook), "exec"), result.variables)
+                    if dbutils.library._restart_requested:
+                        # Databricks forgets every variable when Python restarts after the cell.
+                        dbutils.library._restart_requested = False
+                        result.variables.clear()
+                        result.variables.update(provided)
         except NotebookExit as stop:
             result.exit_value = stop.value
     result.variables.pop("__builtins__", None)

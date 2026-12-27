@@ -1,0 +1,82 @@
+{
+  "notebook": "sql_notebook",
+  "date": "2026-12-26",
+  "environment": {
+    "spark": "4.2.0",
+    "python": "3.12.3",
+    "runtime": "client.6.10",
+    "session_class": "pyspark.sql.connect.session.SparkSession"
+  },
+  "same_as_first_run": [
+    "sql_sqldf",
+    "sql_named_param"
+  ],
+  "answers": {
+    "sql_sqldf_other_statements": {
+      "show_tables": {
+        "value": {
+          "columns": [
+            "database",
+            "tableName",
+            "isTemporary"
+          ]
+        }
+      },
+      "describe": {
+        "value": {
+          "columns": [
+            "col_name",
+            "data_type",
+            "comment"
+          ]
+        }
+      },
+      "insert_into": {
+        "value": {
+          "columns": [
+            "num_affected_rows",
+            "num_inserted_rows"
+          ],
+          "rows": [
+            {
+              "num_affected_rows": 2,
+              "num_inserted_rows": 2
+            }
+          ]
+        }
+      }
+    },
+    "sql_dollar_param": {
+      "inside_quotes": {
+        "value": {
+          "columns": [
+            "run_date"
+          ],
+          "rows": [
+            {
+              "run_date": "2026-12-01"
+            }
+          ]
+        }
+      },
+      "without_quotes": {
+        "value": {
+          "columns": [
+            "count"
+          ],
+          "rows": [
+            {
+              "count": 5
+            }
+          ]
+        }
+      }
+    }
+  },
+  "seen_on_screen": {
+    "sql_dollar_param": {
+      "first_run_all": "Run all, after the widgets were removed: the cell 'SELECT ${lp_count} AS count' failed with: [UNRESOLVED_COLUMN.WITHOUT_SUGGESTION] A column, variable, or function parameter with name `AS` cannot be resolved. SQLSTATE: 42703, showing the SQL as 'SELECT  AS count', as on 2026-12-25.",
+      "second_run_all": "Run all again straight after, with the widgets lp_run_date and lp_count still there from the first: the cells ran, and gave the answers in this file."
+    }
+  }
+}

@@ -95,8 +95,8 @@ class Widgets(Part):
             )
         check_string(name, default)
         if not free_text:
+            # Only the default must be a choice: Databricks accepts any job parameter value.
             check_choice(name, default, choices, several)
-            check_choice(name, self._supplied.get(name, default), choices, several)
         self.text(name, default)
 
     def _check_defined(self, name: str) -> None:

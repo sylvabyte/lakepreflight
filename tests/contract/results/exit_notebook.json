@@ -1,0 +1,58 @@
+{
+  "notebook": "exit_notebook",
+  "date": "2026-12-25",
+  "environment": {
+    "spark": "4.2.0",
+    "python": "3.12.3",
+    "runtime": "client.6.10"
+  },
+  "cases": {
+    "string_value": "exit with a string, for comparison",
+    "except_exception": "exit inside try / except Exception",
+    "bare_except": "exit inside try / bare except",
+    "except_base_exception": "exit inside try / except BaseException",
+    "int_value": "exit with 5",
+    "none_value": "exit with None",
+    "dict_value": "exit with {\"a\": 1}",
+    "no_value": "exit with no value"
+  },
+  "answers": {
+    "exit_caught_by_except": {
+      "string_value": {
+        "exit_value": "ok"
+      },
+      "except_exception": {
+        "exit_value": "not caught by except Exception"
+      },
+      "bare_except": {
+        "exit_value": "not caught by bare except"
+      },
+      "except_base_exception": {
+        "exit_value": "not caught by except BaseException"
+      }
+    },
+    "exit_non_string": {
+      "string_value": {
+        "exit_value": "ok"
+      },
+      "int_value": {
+        "exit_value": "5"
+      },
+      "none_value": {
+        "exit_value": "None"
+      },
+      "dict_value": {
+        "exit_value": "{'a': 1}"
+      },
+      "no_value": {
+        "error": "Py4JJavaError: An error occurred while calling NotebookRun.\n: com.databricks.WorkflowException: com.databricks.NotebookExecutionException: FAILED: Workload failed, see run output for details\n\tat com.databricks.workflow.WorkflowDriver.run(WorkflowDriver.scala:130)\n\tat com.databricks.dbutils_v1.impl.N"
+      }
+    }
+  },
+  "seen_on_screen": {
+    "exit_caught_by_except": {
+      "except_exception_interactive": "With the widget case set to except_exception and Run all, the notebook stops in cell 3 and shows: Notebook exited: not caught by except Exception",
+      "bare_except_interactive": "With the widget case set to bare_except and Run all, the notebook stops in cell 3 and shows: Notebook exited: not caught by bare except"
+    }
+  }
+}

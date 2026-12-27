@@ -1,0 +1,29 @@
+{
+  "notebook": "cells_notebook",
+  "date": "2026-12-25",
+  "environment": {
+    "spark": "4.2.0",
+    "python": "3.12.3",
+    "runtime": "client.6.10"
+  },
+  "answers": {
+    "cells_magic_mixed_with_python": {
+      "markdown_first_python_line_ran": false,
+      "python_first_python_line_ran": false
+    },
+    "cells_command_in_string": {
+      "string_kept_in_one_cell": false,
+      "string": null
+    }
+  },
+  "seen_on_screen": {
+    "cells_magic_mixed_with_python": {
+      "markdown_first": "The whole cell is shown as markdown. The Python line appears as text and does not run. No error.",
+      "python_first": "The cell stays Python with the '# MAGIC ' prefixes removed, and fails with: SyntaxError: invalid syntax (<command>, line 3)"
+    },
+    "cells_command_in_string": {
+      "split": "The string becomes two cells. The first fails with: SyntaxError: incomplete input (<command>, line 1)",
+      "export": "Exporting the imported notebook as a source file gives back the same text, so an export does not show where Databricks split the cells."
+    }
+  }
+}

@@ -23,6 +23,15 @@ def clean(path: str) -> str:
     return path[:start] + re.sub("/{2,}", "/", path[start:]).rstrip("/")
 
 
+def spellings(path: str) -> tuple[str, ...]:
+    """Return the ways of writing `path`: Databricks takes dbfs:/Volumes/... as /Volumes/..."""
+    if path.startswith("dbfs:/Volumes/"):
+        return path, path.removeprefix("dbfs:")
+    if path.startswith("/Volumes/"):
+        return path, "dbfs:" + path
+    return (path,)
+
+
 def is_cloud(path: str) -> bool:
     return bool(SCHEME.match(path)) or any(
         path == root or path.startswith(root + "/") for root in CLOUD_ROOTS
@@ -37,7 +46,8 @@ class PathMap:
     """Local paths for the paths a notebook uses, with the rules that keep test data safe.
 
     `project` is the user's repository. Nothing may be written inside it, because it holds
-    committed test data. Relative local paths are relative to it.
+    committed test data. Relative paths in the test's mapping are relative to it. A relative
+    path in the notebook must be mapped, as it never means a local file on Databricks.
     """
 
     def __init__(
@@ -69,7 +79,10 @@ class PathMap:
             return (self._project / name).resolve()
 
         path = clean(text)
-        if not SCHEME.match(path) and not path.startswith("dbfs:"):
+        local_path = not SCHEME.match(path) and not path.startswith("dbfs:")
+        # Relative means no drive and no root. On Windows, C:\... and \mnt\... have one of them.
+        relative = local_path and not Path(text).anchor
+        if local_path and not relative:
             # A path that is already inside a mapped folder stays as it is. This also keeps
             # a project under /mnt/c/ on WSL2 from being taken for a Databricks mount.
             local = (self._project / text).resolve()
@@ -78,20 +91,33 @@ class PathMap:
 
         for key in sorted(self._targets, key=len, reverse=True):
             prefix = key if key.endswith("/") else key + "/"
-            if path == key or path.startswith(prefix):
-                rest = path[len(key) :].strip("/")
-                parts = rest.split("/") if rest else []
-                if ".." in parts:
-                    raise PathMappingError(
-                        f"{text!r} contains '..', which could reach files outside the folder "
-                        "it is mapped to. Write the path without it."
-                    )
-                return self._targets[key].joinpath(*parts)
+            for spelling in spellings(path):
+                if spelling == key or spelling.startswith(prefix):
+                    rest = spelling[len(key) :].strip("/")
+                    parts = rest.split("/") if rest else []
+                    if ".." in parts:
+                        raise PathMappingError(
+                            f"{text!r} contains '..', which could reach files outside the "
+                            "folder it is mapped to. Write the path without it."
+                        )
+                    return self._targets[key].joinpath(*parts)
 
         if is_cloud(path):
             raise PathMappingError(
                 f"{text!r} is not mapped to a local path. Map it in the test, "
                 f"for example paths={{{text!r}: tmp_path / 'data'}}."
+            )
+        if path.startswith("/"):
+            raise PathMappingError(
+                f"{text!r} has no scheme, so on Databricks it means a path in the DBFS root, "
+                "not a file on this computer. Map it in the test, "
+                f"for example paths={{{text!r}: tmp_path / 'data'}}."
+            )
+        if relative:
+            raise PathMappingError(
+                f"{text!r} is a relative path. On Databricks, dbutils.fs takes it as a path in "
+                "the DBFS root and spark.read refuses it, so it never means a file next to the "
+                f"notebook. Map it in the test, for example paths={{{text!r}: tmp_path / 'data'}}."
             )
         return (self._project / text).resolve()
 

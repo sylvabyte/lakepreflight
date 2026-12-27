@@ -93,6 +93,40 @@ def test_unmapped_cloud_path_is_an_error_that_says_what_to_do(project: Path, pat
     assert "paths=" in message
 
 
+# Databricks lists /Volumes/... as dbfs:/Volumes/... (contract: fs_ls_shape, 2026-12-25).
+@pytest.mark.parametrize("key", ["/Volumes/main/raw/files", "dbfs:/Volumes/main/raw/files"])
+@pytest.mark.parametrize(
+    "path", ["/Volumes/main/raw/files/a.csv", "dbfs:/Volumes/main/raw/files/a.csv"]
+)
+def test_volume_paths_match_with_or_without_dbfs(
+    project: Path, out: Path, key: str, path: str
+) -> None:
+    paths = PathMap({key: out}, project=project)
+    assert paths.local(path) == out.resolve() / "a.csv"
+    assert paths.local(path, write=True) == out.resolve() / "a.csv"
+
+
+def test_longest_key_wins_across_both_volume_spellings(project: Path, out: Path) -> None:
+    paths = PathMap({"dbfs:": out / "dbfs", "/Volumes/main": out / "main"}, project=project)
+    assert paths.local("dbfs:/Volumes/main/a.csv") == out.resolve() / "main" / "a.csv"
+    assert paths.local("dbfs:/other/b.csv") == out.resolve() / "dbfs" / "other" / "b.csv"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "dbfs:/Volumes/main/other/a.csv",
+        "dbfs:/Volumesx/main/raw/files/a.csv",
+        "dbfs:/Volumes/main/raw/files/../../other/a.csv",
+    ],
+    ids=["unmapped", "lookalike", "parent-steps"],
+)
+def test_volume_paths_with_dbfs_follow_the_same_rules(project: Path, out: Path, path: str) -> None:
+    paths = PathMap({"/Volumes/main/raw/files": out}, project=project)
+    with pytest.raises(PathMappingError):
+        paths.local(path)
+
+
 def test_parent_folder_steps_are_refused(project: Path, out: Path) -> None:
     # Otherwise a path could reach files outside the mapped folder.
     paths = PathMap({f"{RAW}/orders": out}, project=project)
@@ -100,16 +134,54 @@ def test_parent_folder_steps_are_refused(project: Path, out: Path) -> None:
         paths.local(f"{RAW}/orders/../../secrets.txt")
 
 
-def test_local_path_is_read_from_where_it_is(project: Path, tmp_path: Path) -> None:
+def test_file_path_is_read_from_where_it_is(project: Path, tmp_path: Path) -> None:
     paths = PathMap({}, project=project)
-    assert paths.local(tmp_path / "data.csv") == tmp_path.resolve() / "data.csv"
     assert paths.local(f"file:{tmp_path}/data.csv") == tmp_path.resolve() / "data.csv"
 
 
-def test_relative_paths_are_inside_the_project(project: Path) -> None:
+# Contract: paths_no_scheme, checked on Databricks on 2026-12-25. Databricks reads such a
+# path from the DBFS root, never from the computer's own disk.
+@pytest.mark.parametrize(
+    "path", ["/tmp/orders.csv", "/Workspace/Shared/orders.csv", "/dbfs/tmp/orders.csv"]
+)
+@pytest.mark.parametrize("write", [False, True])
+def test_unmapped_path_without_a_scheme_is_an_error(project: Path, path: str, write: bool) -> None:
+    with pytest.raises(PathMappingError) as caught:
+        PathMap({}, project=project).local(path, write=write)
+    message = str(caught.value)
+    assert repr(path) in message
+    assert "DBFS" in message
+    assert "paths=" in message
+
+
+def test_path_without_a_scheme_can_be_mapped(project: Path, out: Path) -> None:
+    paths = PathMap({"/tmp/orders.csv": out / "orders.csv"}, project=project)
+    assert paths.local("/tmp/orders.csv") == out.resolve() / "orders.csv"
+
+
+def test_relative_mapping_target_is_inside_the_project(project: Path) -> None:
     paths = PathMap({f"{RAW}/orders": "tests/data"}, project=project)
     assert paths.local(f"{RAW}/orders/a.csv") == project.resolve() / "tests" / "data" / "a.csv"
-    assert paths.local("tests/data/b.csv") == project.resolve() / "tests" / "data" / "b.csv"
+
+
+# Contract: paths_relative, checked on Databricks on 2026-12-26. dbutils.fs reads a relative
+# path from the DBFS root and spark.read refuses it, so it never means a file in the project.
+@pytest.mark.parametrize("path", ["orders.csv", "./data/orders.csv", "tests/data/b.csv"])
+@pytest.mark.parametrize("write", [False, True])
+def test_unmapped_relative_path_is_an_error(project: Path, path: str, write: bool) -> None:
+    # tests/data/b.csv is inside a mapped folder, and is still refused.
+    paths = PathMap({f"{RAW}/orders": "tests/data"}, project=project)
+    with pytest.raises(PathMappingError) as caught:
+        paths.local(path, write=write)
+    message = str(caught.value)
+    assert repr(path) in message
+    assert "relative" in message
+    assert "paths=" in message
+
+
+def test_relative_path_can_be_mapped(project: Path, out: Path) -> None:
+    paths = PathMap({"data/orders.csv": out / "orders.csv"}, project=project)
+    assert paths.local("data/orders.csv") == out.resolve() / "orders.csv"
 
 
 def test_each_path_is_redirected_only_once(project: Path, out: Path) -> None:
@@ -138,8 +210,10 @@ def test_write_inside_a_mapped_folder_outside_the_project_works(project: Path, o
 
 
 def test_write_to_an_unmapped_local_path_is_an_error(project: Path, tmp_path: Path) -> None:
+    # A file: path, because a path that starts with "/" means DBFS and a relative one is
+    # refused before the write rule. as_posix() gives file:C:/... on Windows.
     with pytest.raises(PathMappingError, match="only inside a mapped folder"):
-        PathMap({}, project=project).local(tmp_path / "anywhere", write=True)
+        PathMap({}, project=project).local("file:" + (tmp_path / "anywhere").as_posix(), write=True)
 
 
 @pytest.mark.parametrize("where", ["tests/data/orders.csv", "tests/data", "."])

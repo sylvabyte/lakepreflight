@@ -44,10 +44,12 @@ class Fs(Part):
     # `builtins.list`, because `list` alone could mean a method in this class.
     def ls(self, dir: str) -> builtins.list[FileInfo]:
         local = self._existing(dir)
+        # Databricks lists /Volumes/... as dbfs:/Volumes/...; other paths come back as given.
+        shown = "dbfs:" + dir if dir.startswith("/Volumes/") else dir
         if local.is_file():
-            return [file_info(dir, local)]
+            return [file_info(shown, local)]
         children = sorted(local.iterdir(), key=lambda child: child.name)
-        return [file_info(child_path(dir, child.name), child) for child in children]
+        return [file_info(child_path(shown, child.name), child) for child in children]
 
     def head(self, file: str, maxBytes: int = 65536) -> str:
         if not isinstance(maxBytes, int) or isinstance(maxBytes, bool) or maxBytes < 1:
@@ -85,9 +87,13 @@ class Fs(Part):
         return True
 
     def rm(self, dir: str, recurse: bool = False) -> bool:
-        local = self._existing(dir, write=True)
+        local = self._paths.local(dir, write=True)
+        if not local.exists() and not local.is_symlink():
+            return False  # Databricks returns False for a missing path instead of failing
         if local.is_dir() and not local.is_symlink():
-            self._check_recurse("rm", dir, recurse)
+            # Databricks removes an empty folder without recurse=True, but not a full one.
+            if any(local.iterdir()):
+                self._check_recurse("rm", dir, recurse)
             shutil.rmtree(local)
         else:
             local.unlink()
@@ -136,9 +142,12 @@ class Fs(Part):
             if target.resolve().is_relative_to(source.resolve()):
                 raise FileSystemError(f"dbutils.fs.{name} cannot put {from_!r} into itself.")
         elif target.is_dir():
-            raise FileSystemError(
-                f"{to!r} is a folder. Give dbutils.fs.{name} the full path of the new file."
-            )
+            # Databricks puts a file inside a folder that already exists. The new path is
+            # checked again, because the folder may hold a link with the file's name.
+            to = child_path(to, source.name)
+            target = self._paths.local(to, write=True)
+            if target.is_dir():
+                raise FileSystemError(f"{to!r} is a folder, so dbutils.fs.{name} cannot write it.")
         return source, target
 
     @staticmethod

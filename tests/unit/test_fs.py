@@ -75,6 +75,54 @@ def test_ls_of_a_file_gives_that_file(fs: Fs) -> None:
     assert (found.path, found.name, found.size) == (f"{RAW}/orders.csv", "orders.csv", 18)
 
 
+VOLUME = "/Volumes/main/default/files"
+
+
+@pytest.fixture
+def volume_fs(project: Path, out: Path) -> Fs:
+    return Fs(PathMap({VOLUME: out}, project=project))
+
+
+# Contract: fs_ls_shape, checked on Databricks on 2026-12-25.
+def test_ls_of_a_volume_gives_dbfs_paths(volume_fs: Fs, out: Path) -> None:
+    make(out / "a.csv")
+    (out / "sub").mkdir()
+    found = volume_fs.ls(VOLUME)
+    assert [(f.path, f.name) for f in found] == [
+        (f"dbfs:{VOLUME}/a.csv", "a.csv"),
+        (f"dbfs:{VOLUME}/sub/", "sub/"),
+    ]
+    assert [f.path for f in volume_fs.ls(f"{VOLUME}/a.csv")] == [f"dbfs:{VOLUME}/a.csv"]
+    assert [f.path for f in volume_fs.ls(f"dbfs:{VOLUME}")][0] == f"dbfs:{VOLUME}/a.csv"
+
+
+def test_paths_from_ls_of_a_volume_work_in_other_calls(volume_fs: Fs, out: Path) -> None:
+    make(out / "a.csv", b"abc")
+    listed = volume_fs.ls(VOLUME)[0].path
+    assert volume_fs.head(listed) == "abc"
+    assert volume_fs.cp(listed, f"dbfs:{VOLUME}/copy.csv") is True
+    assert (out / "copy.csv").read_bytes() == b"abc"
+
+
+# Contract: paths_no_scheme, checked on Databricks on 2026-12-25.
+@pytest.mark.parametrize("call", ["ls", "head", "rm"])
+def test_unmapped_path_without_a_scheme_is_an_error(fs: Fs, call: str) -> None:
+    with pytest.raises(PathMappingError, match="DBFS"):
+        getattr(fs, call)("/tmp/orders.csv")
+
+
+# Contract: paths_relative, checked on Databricks on 2026-12-26.
+@pytest.mark.parametrize("call", ["ls", "head", "rm"])
+def test_unmapped_relative_path_is_an_error(fs: Fs, call: str) -> None:
+    with pytest.raises(PathMappingError, match="relative"):
+        getattr(fs, call)("orders.csv")
+
+
+def test_ls_of_an_unmapped_volume_is_an_error(volume_fs: Fs) -> None:
+    with pytest.raises(PathMappingError):
+        volume_fs.ls("dbfs:/Volumes/main/other/files")
+
+
 def test_ls_of_an_empty_folder_is_empty(fs: Fs) -> None:
     assert fs.ls(GOLD) == []
 
@@ -200,9 +248,34 @@ def test_rm_deletes_a_folder_only_with_recurse(fs: Fs, out: Path) -> None:
     assert not (out / "sales").exists()
 
 
-def test_rm_of_a_missing_path_is_an_error(fs: Fs) -> None:
-    with pytest.raises(FileSystemError, match="java.io.FileNotFoundException"):
-        fs.rm(f"{GOLD}/missing")
+# Contract: fs_folder_without_recurse, checked on Databricks on 2026-12-25.
+def test_rm_deletes_an_empty_folder_without_recurse(fs: Fs, out: Path) -> None:
+    (out / "empty").mkdir()
+    assert fs.rm(f"{GOLD}/empty") is True
+    assert not (out / "empty").exists()
+
+
+def test_rm_of_an_empty_folder_in_the_project_is_an_error(fs: Fs, project: Path) -> None:
+    (project / "tests" / "data" / "empty").mkdir()
+    with pytest.raises(PathMappingError, match="project folder"):
+        fs.rm(f"{RAW}/empty")
+    assert (project / "tests" / "data" / "empty").exists()
+
+
+# Contract: fs_rm_missing, checked on Databricks on 2026-12-25.
+@pytest.mark.parametrize("recurse", [False, True])
+def test_rm_of_a_missing_path_returns_false(fs: Fs, recurse: bool) -> None:
+    assert fs.rm(f"{GOLD}/missing", recurse=recurse) is False
+
+
+def test_rm_of_a_missing_path_in_the_project_is_an_error(fs: Fs) -> None:
+    with pytest.raises(PathMappingError, match="project folder"):
+        fs.rm(f"{RAW}/missing")
+
+
+def test_rm_of_a_missing_unmapped_path_is_an_error(fs: Fs) -> None:
+    with pytest.raises(PathMappingError):
+        fs.rm("abfss://other@acct.dfs.core.windows.net/missing")
 
 
 def test_rm_in_the_project_is_an_error(fs: Fs, project: Path) -> None:
@@ -243,10 +316,39 @@ def test_cp_of_a_missing_path_is_an_error(fs: Fs) -> None:
         fs.cp(f"{GOLD}/missing.csv", f"{GOLD}/copy.csv")
 
 
-def test_cp_onto_an_existing_folder_is_an_error(fs: Fs, out: Path) -> None:
+# Contract: fs_file_onto_existing, checked on Databricks on 2026-12-25.
+def test_cp_of_a_file_onto_an_existing_folder_puts_it_inside(fs: Fs, out: Path) -> None:
     (out / "folder").mkdir()
+    assert fs.cp(f"{RAW}/orders.csv", f"{GOLD}/folder") is True
+    assert (out / "folder" / "orders.csv").read_bytes() == b"store,qty\nnorth,2\n"
+
+
+def test_cp_of_a_file_into_a_folder_replaces_a_file_of_that_name(fs: Fs, out: Path) -> None:
+    make(out / "folder" / "orders.csv", b"old")
+    assert fs.cp(f"{RAW}/orders.csv", f"{GOLD}/folder") is True
+    assert (out / "folder" / "orders.csv").read_bytes() == b"store,qty\nnorth,2\n"
+
+
+def test_cp_of_a_file_into_a_folder_holding_a_folder_of_that_name_is_an_error(
+    fs: Fs, out: Path
+) -> None:
+    (out / "folder" / "orders.csv").mkdir(parents=True)
     with pytest.raises(FileSystemError, match="is a folder"):
         fs.cp(f"{RAW}/orders.csv", f"{GOLD}/folder")
+
+
+def test_cp_of_a_file_into_a_folder_cannot_write_through_a_link_into_the_project(
+    fs: Fs, out: Path, project: Path
+) -> None:
+    make(out / "orders.csv", b"changed")
+    try:
+        (out / "folder").mkdir()
+        (out / "folder" / "orders.csv").symlink_to(project / "tests" / "data" / "orders.csv")
+    except OSError:  # Windows may need extra permission to create one
+        pytest.skip("this machine cannot create symbolic links")
+    with pytest.raises(PathMappingError, match="project folder"):
+        fs.cp(f"{GOLD}/orders.csv", f"{GOLD}/folder")
+    assert (project / "tests" / "data" / "orders.csv").read_bytes() == b"store,qty\nnorth,2\n"
 
 
 def test_cp_of_a_folder_into_itself_is_an_error(fs: Fs, out: Path) -> None:
@@ -285,9 +387,20 @@ def test_mv_of_a_missing_path_is_an_error(fs: Fs) -> None:
         fs.mv(f"{GOLD}/missing.csv", f"{GOLD}/moved.csv")
 
 
-def test_mv_onto_an_existing_folder_is_an_error(fs: Fs, out: Path) -> None:
-    make(out / "a.csv")
+# Contract: fs_file_onto_existing, checked on Databricks on 2026-12-25.
+def test_mv_of_a_file_onto_an_existing_folder_puts_it_inside(fs: Fs, out: Path) -> None:
+    make(out / "a.csv", b"a")
     (out / "folder").mkdir()
+    assert fs.mv(f"{GOLD}/a.csv", f"{GOLD}/folder") is True
+    assert (out / "folder" / "a.csv").read_bytes() == b"a"
+    assert not (out / "a.csv").exists()
+
+
+def test_mv_of_a_file_into_a_folder_holding_a_folder_of_that_name_is_an_error(
+    fs: Fs, out: Path
+) -> None:
+    make(out / "a.csv")
+    (out / "folder" / "a.csv").mkdir(parents=True)
     with pytest.raises(FileSystemError, match="is a folder"):
         fs.mv(f"{GOLD}/a.csv", f"{GOLD}/folder")
     assert (out / "a.csv").exists()

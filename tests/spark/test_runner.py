@@ -1,5 +1,6 @@
 import traceback
 import warnings
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -89,6 +90,83 @@ def test_exit_value_is_none_when_the_notebook_does_not_exit(tmp_path: Path) -> N
     assert run(tmp_path, "pass").exit_value is None
 
 
+@pytest.fixture
+def elsewhere(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """Run the test from a folder other than the notebook's, as pytest usually does."""
+    folder = tmp_path / "elsewhere"
+    folder.mkdir()
+    monkeypatch.chdir(folder)
+    return folder
+
+
+def notebook_in_its_folder(tmp_path: Path, *cells: str) -> Path:
+    folder = tmp_path / "notebooks"
+    folder.mkdir()
+    (folder / "config.json").write_text('{"store": "north"}', encoding="utf-8")
+    return write_notebook(folder, *cells)
+
+
+# Contract: paths_relative, checked on Databricks on 2026-12-26. Python's open() reads a
+# relative path from the notebook's folder there, so the run happens in that folder here.
+def test_open_with_a_relative_path_reads_next_to_the_notebook(
+    tmp_path: Path, elsewhere: Path
+) -> None:
+    notebook = notebook_in_its_folder(
+        tmp_path, "import json, os\nconfig = json.load(open('config.json'))\nhere = os.getcwd()"
+    )
+    result = run_notebook(notebook, project=tmp_path)
+    assert result["config"] == {"store": "north"}
+    assert Path(result["here"]) == notebook.parent.resolve()
+
+
+@pytest.mark.parametrize(
+    "code",
+    ["pass", "raise ValueError('stopped')", 'dbutils.notebook.exit("ok")'],
+    ids=["finished", "failed", "exited"],
+)
+def test_the_folder_is_put_back_after_the_run(tmp_path: Path, elsewhere: Path, code: str) -> None:
+    notebook = notebook_in_its_folder(tmp_path, code)
+    try:
+        run_notebook(notebook, project=tmp_path)
+    except ValueError:
+        pass
+    assert Path.cwd() == elsewhere.resolve()
+
+
+def test_traceback_names_the_notebook_by_its_full_path_when_given_a_relative_one(
+    tmp_path: Path, elsewhere: Path
+) -> None:
+    notebook = notebook_in_its_folder(elsewhere, "x = 1", "raise ValueError('stopped')")
+    with pytest.raises(ValueError) as caught:
+        run_notebook("notebooks/notebook.py", project=tmp_path)
+    entry = traceback.extract_tb(caught.tb)[-1]
+    assert Path(entry.filename) == notebook.resolve()
+    assert entry.line == "raise ValueError('stopped')"
+
+
+def test_relative_open_does_not_read_from_where_pytest_runs(
+    tmp_path: Path, elsewhere: Path
+) -> None:
+    (elsewhere / "only_here.txt").write_text("wrong folder", encoding="utf-8")
+    notebook = notebook_in_its_folder(tmp_path, "open('only_here.txt').read()")
+    with pytest.raises(FileNotFoundError, match="only_here.txt"):
+        run_notebook(notebook, project=tmp_path)
+
+
+# Contract: exit_caught_by_except, checked on Databricks on 2026-12-25. On Databricks nothing
+# catches the exit. Here a bare `except:` or `except BaseException` does, so the run goes on.
+# This difference is kept and documented in tests/contract/README.md.
+@pytest.mark.parametrize("handler", ["except:", "except BaseException:"])
+def test_catch_all_handler_catches_the_exit_unlike_on_databricks(
+    tmp_path: Path, handler: str
+) -> None:
+    code = f'try:\n    dbutils.notebook.exit("ok")\n{handler}\n    caught = True'
+    result = run(tmp_path, code, "later = 1")
+    assert result["caught"] is True
+    assert result["later"] == 1
+    assert result.exit_value is None
+
+
 def test_markdown_cells_are_skipped(tmp_path: Path) -> None:
     result = run(tmp_path, "# MAGIC %md\n# MAGIC # Title", "value = 1")
     assert result["value"] == 1
@@ -147,6 +225,61 @@ def test_unsupported_magic_is_an_error_before_any_cell_runs(tmp_path: Path) -> N
     assert not (folder / "ran").exists()
 
 
+# Contract: pip_code_after_install, checked on Databricks on 2026-12-25.
+def test_code_after_pip_in_the_same_cell_runs_and_keeps_its_line(tmp_path: Path) -> None:
+    pip_cell = "# MAGIC %pip install demo-package\n# MAGIC ran = 'yes'\n# MAGIC raise ValueError"
+    with pytest.warns(UserWarning, match="%pip was skipped"):
+        with pytest.raises(ValueError) as caught:
+            run(tmp_path, pip_cell)
+    assert notebook_line(caught) == ("notebook.py", 4)
+
+
+# Contract: pip_code_after_restart, checked on Databricks on 2026-12-25. After the cell
+# that calls restartPython(), every earlier variable is gone.
+def test_restart_python_clears_variables_after_its_cell(tmp_path: Path) -> None:
+    with pytest.warns(UserWarning, match="restartPython"):
+        result = run(
+            tmp_path,
+            "import json\nbefore = 1",
+            "dbutils.library.restartPython()\nafter = 2",
+            "kept = sorted(name for name in globals() if not name.startswith('__'))\ndisplay(1)",
+        )
+    assert result["kept"] == ["dbutils", "display", "displayHTML", "spark"]
+    assert result.displays == [1]
+    with pytest.raises(KeyError):
+        result["before"]
+
+
+def test_variable_from_before_restart_python_is_an_error(tmp_path: Path) -> None:
+    with pytest.warns(UserWarning, match="restartPython"):
+        with pytest.raises(NameError, match="before") as caught:
+            run(tmp_path, "before = 1", "dbutils.library.restartPython()", "print(before)")
+    assert notebook_line(caught) == ("notebook.py", 8)
+
+
+PIP_AND_RESTART = "# MAGIC %pip install demo-package\n# MAGIC dbutils.library.restartPython()"
+
+
+# Contract: pip_variables_set_after_restart, checked on Databricks on 2026-12-26. A
+# restartPython() in a %pip cell restarts Python too, so earlier variables are gone.
+def test_restart_python_inside_a_pip_cell_clears_variables(tmp_path: Path) -> None:
+    with pytest.warns(UserWarning) as caught:
+        result = run(tmp_path, "before = 1", PIP_AND_RESTART, "after = 2")
+    messages = [str(warning.message) for warning in caught]
+    assert any("%pip was skipped" in message for message in messages)
+    assert any("restartPython" in message for message in messages)
+    assert result["after"] == 2
+    with pytest.raises(KeyError):
+        result["before"]
+
+
+def test_variable_from_before_a_pip_cell_restart_is_an_error(tmp_path: Path) -> None:
+    with pytest.warns(UserWarning, match="%pip was skipped|restartPython"):
+        with pytest.raises(NameError, match="before") as caught:
+            run(tmp_path, "before = 1", PIP_AND_RESTART, "print(before)")
+    assert notebook_line(caught) == ("notebook.py", 9)
+
+
 # SQL cells
 
 
@@ -162,6 +295,87 @@ def test_sql_cell_runs_through_spark_and_keeps_the_last_result(tmp_path: Path) -
     )
     assert result["value"] == 2
     assert result["_sqldf"].columns == ["second"]
+
+
+# Contract: sql_sqldf, checked on Databricks on 2026-12-25. Only a cell whose last
+# statement returns columns sets _sqldf.
+def test_sqldf_is_kept_after_a_cell_that_only_creates_a_view(tmp_path: Path) -> None:
+    result = run(
+        tmp_path,
+        sql("SELECT 'query' AS marker"),
+        sql("CREATE OR REPLACE TEMP VIEW numbers AS SELECT 1 AS x"),
+    )
+    assert result["_sqldf"].collect()[0].marker == "query"
+
+
+def test_sqldf_is_kept_after_a_cell_that_ends_with_a_view(tmp_path: Path) -> None:
+    result = run(
+        tmp_path,
+        sql("SELECT 'earlier cell' AS marker"),
+        sql("SELECT 'same cell' AS marker;", "CREATE TEMP VIEW numbers AS SELECT 1 AS x"),
+    )
+    assert result["_sqldf"].collect()[0].marker == "earlier cell"
+    assert result.table("numbers").collect()[0].x == 1
+
+
+def test_sqldf_is_not_set_when_no_sql_cell_returns_columns(tmp_path: Path) -> None:
+    result = run(tmp_path, sql("CREATE OR REPLACE TEMP VIEW numbers AS SELECT 1 AS x"))
+    with pytest.raises(KeyError, match="no variable '_sqldf'"):
+        result["_sqldf"]
+
+
+@pytest.fixture
+def insert_table(tmp_path: Path) -> Iterator[str]:
+    """A table for INSERT, dropped afterwards: tables, unlike temp views, outlive a run."""
+    name = "lakepreflight_insert_check"
+    yield name
+    shared_session(project=tmp_path).sql(f"DROP TABLE IF EXISTS {name}")
+
+
+def make_table(name: str) -> str:
+    return f'spark.sql("CREATE TABLE {name} (x INT) USING parquet")'
+
+
+# Contract: sql_sqldf_other_statements, checked on Databricks on 2026-12-26. After an INSERT,
+# _sqldf holds num_affected_rows and num_inserted_rows, which local Spark does not give.
+@pytest.mark.parametrize("use", ["_sqldf.collect()", "_sqldf.columns", "_sqldf['x']"])
+def test_sqldf_after_insert_is_an_error_when_used(
+    tmp_path: Path, insert_table: str, use: str
+) -> None:
+    insert = sql("-- two rows", f"INSERT INTO {insert_table} VALUES (1), (2)")
+    with pytest.raises(UnsupportedFeatureError) as caught:
+        run(tmp_path, make_table(insert_table), sql("SELECT 'earlier' AS marker"), insert, use)
+    message = str(caught.value)
+    assert "notebook.py, line 11" in message  # the INSERT, after its comment
+    assert "num_affected_rows" in message
+    assert "COUNT(*)" in message
+
+
+def test_sqldf_after_insert_is_an_error_when_the_test_uses_it(
+    tmp_path: Path, insert_table: str
+) -> None:
+    result = run(tmp_path, make_table(insert_table), sql(f"INSERT INTO {insert_table} VALUES (1)"))
+    with pytest.raises(UnsupportedFeatureError, match="INSERT"):
+        result["_sqldf"].count()
+
+
+def test_insert_without_using_sqldf_runs(tmp_path: Path, insert_table: str) -> None:
+    result = run(
+        tmp_path,
+        make_table(insert_table),
+        sql(f"INSERT INTO {insert_table} VALUES (1), (2)"),
+        f'rows = spark.table("{insert_table}").count()',
+    )
+    assert result["rows"] == 2
+
+
+def test_sqldf_is_set_when_a_query_follows_an_insert(tmp_path: Path, insert_table: str) -> None:
+    result = run(
+        tmp_path,
+        make_table(insert_table),
+        sql(f"INSERT INTO {insert_table} VALUES (1);", "SELECT 'after insert' AS marker"),
+    )
+    assert result["_sqldf"].collect()[0].marker == "after insert"
 
 
 def test_python_and_sql_cells_share_temp_views(tmp_path: Path) -> None:

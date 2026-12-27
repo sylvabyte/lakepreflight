@@ -1,0 +1,106 @@
+{
+  "notebook": "contract_notebook",
+  "date": "2026-12-26",
+  "environment": {
+    "spark": "4.2.0",
+    "python": "3.12.3",
+    "runtime": "client.6.10",
+    "session_class": "pyspark.sql.connect.session.SparkSession"
+  },
+  "same_as_first_run": [
+    "widgets_redefine_default",
+    "widgets_remove_missing",
+    "widgets_outside_choices",
+    "widgets_combobox_outside_choices",
+    "widgets_non_string",
+    "secrets_case",
+    "secrets_list_shape",
+    "fs_ls_shape",
+    "fs_return_values",
+    "fs_folder_without_recurse",
+    "fs_rm_missing",
+    "fs_file_onto_existing",
+    "fs_cp_recurse_merge",
+    "fs_put_parents",
+    "fs_head",
+    "fs_missing_error_text",
+    "paths_no_scheme",
+    "session_time_zone",
+    "session_timestamp_collect",
+    "session_ansi",
+    "session_get_or_create"
+  ],
+  "answers": {
+    "fs_file_into_folder_name_taken": {
+      "cp_name_taken_by_file": {
+        "value": {
+          "returned": true,
+          "source_left": true,
+          "inside_now": "new"
+        }
+      },
+      "cp_name_taken_by_folder": {
+        "error": "ExecutionError: (com.databricks.sql.io.CloudFileAlreadyExistsException) <volume storage>/run/taken/cp_folder"
+      },
+      "mv_name_taken_by_file": {
+        "value": {
+          "returned": true,
+          "source_left": false,
+          "inside_now": "new"
+        }
+      },
+      "mv_name_taken_by_folder": {
+        "error": "ExecutionError: (com.databricks.sql.io.CloudFileAlreadyExistsException) <volume storage>/run/taken/mv_folder"
+      }
+    },
+    "fs_volumes_dbfs_prefix": {
+      "listed": {
+        "value": "dbfs:<run>/prefix/a.txt"
+      },
+      "head_of_listed_path": {
+        "value": "abc"
+      },
+      "ls_with_prefix": {
+        "value": [
+          "dbfs:<run>/prefix/a.txt"
+        ]
+      },
+      "cp_from_prefix": {
+        "value": {
+          "returned": true,
+          "read_back": "abc"
+        }
+      },
+      "put_with_prefix": {
+        "value": {
+          "returned": true,
+          "read_back": "def"
+        }
+      },
+      "spark_read_listed_path": {
+        "value": [
+          "abc"
+        ]
+      },
+      "spark_write_with_prefix": {
+        "value": [
+          "ghi"
+        ]
+      }
+    },
+    "paths_relative": {
+      "python_open": {
+        "value": "notebook folder\n"
+      },
+      "dbutils_fs_head": {
+        "error": "ExecutionError: [DBFS_DISABLED] Public DBFS root is disabled. Access is denied on path: /lakepreflight_relative.txt SQLSTATE: 56038\n\nJVM stacktrace:\ncom.databricks.backend.daemon.data.client.DbfsUnsupportedOperationSparkException\n\tat com.databricks.backend.daemon.data.client.DbfsExceptionMapperImpl."
+      },
+      "dbutils_fs_ls": {
+        "error": "ExecutionError: [DBFS_DISABLED] Public DBFS root is disabled. Access is denied on path: /lakepreflight_relative.txt SQLSTATE: 56038\n\nJVM stacktrace:\ncom.databricks.backend.daemon.data.client.DbfsUnsupportedOperationSparkException\n\tat com.databricks.backend.daemon.data.client.DbfsExceptionMapperImpl."
+      },
+      "spark_read_text": {
+        "error": "IllegalArgumentException: Path must be absolute: lakepreflight_relative.txt\n\nJVM stacktrace:\ncom.databricks.sql.io.CloudInvalidPathException\n\tat com.databricks.sql.io.NativeIOUtils.translateToSQLStateExceptions(NativeIOUtils.java:563)\n\tat com.databricks.sql.io.LokiFileSystem$.withWrappedExceptions(L"
+      }
+    }
+  }
+}

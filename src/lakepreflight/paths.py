@@ -80,8 +80,8 @@ class PathMap:
 
         path = clean(text)
         local_path = not SCHEME.match(path) and not path.startswith("dbfs:")
-        # Path.is_absolute() also accepts C:\... on Windows, where redirected paths look so.
-        relative = local_path and not text.startswith("/") and not Path(text).is_absolute()
+        # Relative means no drive and no root. On Windows, C:\... and \mnt\... have one of them.
+        relative = local_path and not Path(text).anchor
         if local_path and not relative:
             # A path that is already inside a mapped folder stays as it is. This also keeps
             # a project under /mnt/c/ on WSL2 from being taken for a Databricks mount.

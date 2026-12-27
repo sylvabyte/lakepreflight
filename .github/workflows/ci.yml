@@ -59,6 +59,50 @@ jobs:
           python -c "import os, sys, pyspark; print(sys.version, pyspark.__version__);
           sys.exit(not pyspark.__version__.startswith(os.environ['PYSPARK_VERSION'] + '.'))"
       - run: uv run --locked --isolated --with "pyspark==${PYSPARK_VERSION}.*" pytest
+      # The example has a pytest.ini of its own, so it runs as a separate project.
+      - run: >-
+          uv run --locked --isolated --with "pyspark==${PYSPARK_VERSION}.*"
+          pytest examples/retail_sales
+
+  # Proves that the example needs no network. Everything is installed first. Then the
+  # example runs in a network namespace of its own, which holds only localhost, enough for
+  # Spark. Only that step loses the network: the runner must keep reporting to GitHub.
+  offline-example:
+    name: Offline example
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --locked
+      - name: Run the example with no network
+        env:
+          OFFLINE_RUN: |
+            set -e
+            ip -brief address
+            if curl --silent --max-time 10 https://pypi.org > /dev/null; then
+              echo "pypi.org can still be reached, so this run would prove nothing." >&2
+              exit 1
+            fi
+            echo "No network: pypi.org cannot be reached."
+            uv run --locked --offline pytest examples/retail_sales
+        # sudo is needed to make the namespace, and keeps only the variables passed with env,
+        # so each one the run needs is named. setpriv then goes back to the normal user. An
+        # empty script would pass without running anything, so that is an error.
+        run: >-
+          sudo env "PATH=$PATH" "HOME=$HOME" "JAVA_HOME=$JAVA_HOME"
+          "UV_CACHE_DIR=$UV_CACHE_DIR" "UV_PYTHON_INSTALL_DIR=$UV_PYTHON_INSTALL_DIR"
+          "OFFLINE_RUN=$OFFLINE_RUN"
+          unshare --net --
+          sh -c 'test -n "$OFFLINE_RUN" || { echo "The script did not reach the namespace." >&2; exit 1; };
+          ip link set lo up && exec setpriv --reuid="$0" --regid="$1" --init-groups
+          bash -c "$OFFLINE_RUN"' "$(id -u)" "$(id -g)"
 
   no-spark:
     name: No Spark, ${{ matrix.os }}

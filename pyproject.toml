@@ -60,6 +60,7 @@ select = ["E", "F", "W", "I", "B", "UP"]
 # and import in later cells.
 "tests/spark/notebooks/*" = ["F821", "E402"]
 "tests/contract/*" = ["F821", "E402"]
+"examples/*/notebooks/*" = ["F821", "E402"]
 
 [tool.mypy]
 files = ["src"]

@@ -95,6 +95,18 @@ def test_value_from_the_test_outside_the_choices_is_accepted(kind: str) -> None:
     assert widgets.get("store") == "west"
 
 
+# Contract: widgets_parameter_any_text, checked on Databricks on 2026-12-27. An empty job
+# parameter is accepted for both kinds, and two choices for a dropdown.
+@pytest.mark.parametrize(
+    ("kind", "value"),
+    [("dropdown", ""), ("dropdown", "north,south"), ("multiselect", "")],
+)
+def test_any_text_from_the_test_is_accepted(kind: str, value: str) -> None:
+    widgets = DBUtils(widgets={"store": value}).widgets
+    getattr(widgets, kind)("store", "north", ["north", "south"])
+    assert widgets.get("store") == value
+
+
 def test_changing_the_result_of_get_all_does_not_change_the_widgets() -> None:
     widgets = DBUtils(widgets={"store": "north"}).widgets
     widgets.getAll()["store"] = "south"

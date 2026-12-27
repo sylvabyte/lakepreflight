@@ -1,0 +1,29 @@
+{
+  "notebook": "job_notebook",
+  "mode": "job",
+  "date": "2026-12-27",
+  "environment": {
+    "spark": "4.2.0",
+    "python": "3.12.3",
+    "runtime": "client.6.10"
+  },
+  "same_as_first_run": [
+    "widgets_job_param_undefined",
+    "widgets_value_survives_redefine",
+    "widgets_outside_choices",
+    "widgets_job_param_after_remove"
+  ],
+  "answers": {
+    "widgets_parameter_any_text": {
+      "dropdown_empty": {
+        "value": ""
+      },
+      "dropdown_two_choices": {
+        "value": "a,b"
+      },
+      "multiselect_empty": {
+        "value": ""
+      }
+    }
+  }
+}

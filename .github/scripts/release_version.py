@@ -2,18 +2,21 @@
 
 Run from the repository root with the tag as its only argument, such as `v0.1.0a1`. It
 prints `final=true` for a release such as 1.2.3, which goes to PyPI, or `final=false`
-for a pre-release such as 1.2.3a1, which goes to TestPyPI. Any other tag or version
-fails, so nothing is built or published. It uses only the standard library, because it
-runs before anything is installed.
+for a pre-release such as 1.2.3a1, which goes to TestPyPI. A final release must be tagged
+on main and a pre-release on develop. Any other tag, version or branch fails, so nothing
+is built or published. It uses only the standard library, because it runs before
+anything is installed.
 """
 
 import re
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
 
 FINAL = re.compile(r"\d+\.\d+\.\d+")
 PRE_RELEASE = re.compile(r"\d+\.\d+\.\d+(?:a|b|rc)\d+")
+BRANCH = {"final": "main", "pre-release": "develop"}
 
 
 def release_kind(tag: str, version: str) -> str:
@@ -33,6 +36,34 @@ def release_kind(tag: str, version: str) -> str:
     )
 
 
+def check_branch(tag: str, kind: str, commit: str = "HEAD") -> None:
+    """Raises ValueError unless the commit is on the branch that this kind of release uses.
+
+    It looks at origin's copy of the branch, which the release job has only after a
+    checkout with fetch-depth: 0.
+    """
+    branch = BRANCH[kind]
+    try:
+        run = subprocess.run(
+            ["git", "merge-base", "--is-ancestor", commit, f"refs/remotes/origin/{branch}"],
+            capture_output=True,
+            text=True,
+        )
+    except FileNotFoundError:
+        raise ValueError("git is needed to check the tag's branch, and it was not found") from None
+    if run.returncode == 1:
+        name = "final release" if kind == "final" else kind
+        raise ValueError(
+            f"{tag} is a {name}, so it must be tagged on {branch}, and the tagged commit is "
+            f"not on {branch}. Delete the tag and tag a commit on {branch}."
+        )
+    if run.returncode != 0:
+        raise ValueError(
+            f"cannot see origin/{branch} ({run.stderr.strip()}). The release job's "
+            "checkout needs fetch-depth: 0."
+        )
+
+
 def main(argv: list[str]) -> int:
     if len(argv) != 2:
         print("usage: release_version.py TAG", file=sys.stderr)
@@ -42,6 +73,7 @@ def main(argv: list[str]) -> int:
     ]
     try:
         kind = release_kind(argv[1], version)
+        check_branch(argv[1], kind)
     except ValueError as error:
         print(f"::error::{error}", file=sys.stderr)  # GitHub shows ::error:: lines as errors
         return 1

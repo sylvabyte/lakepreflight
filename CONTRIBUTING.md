@@ -77,7 +77,7 @@ The notebooks in `tests/contract/` compare LakePreflight with a real workspace. 
 4. All required CI checks must pass, and a maintainer must approve the pull request.
 5. A maintainer merges it with a merge commit.
 
-`main` receives only releases, through a pull request from `develop`.
+`main` receives only releases, through a pull request from `develop`. A final release such as `v0.1.0` is tagged on `main`, and a pre-release such as `v0.1.0a1` on `develop`. The release workflow refuses a tag on the wrong branch before it builds anything.
 
 ## Code of Conduct and license
 

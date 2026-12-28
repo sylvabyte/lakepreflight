@@ -49,17 +49,26 @@ def shared_session(*, project: str | os.PathLike[str] | None = None) -> "SparkSe
     for key, value in SETTINGS.items():
         builder = builder.config(key, value)
 
-    # Spark reads this only while starting, to choose the Python for its workers.
-    # Otherwise it uses whichever `python3` comes first on the PATH.
-    saved = os.environ.get("PYSPARK_PYTHON")
-    os.environ["PYSPARK_PYTHON"] = sys.executable
+    # Spark reads these only while starting, and they are put back afterwards.
+    # PYSPARK_PYTHON: the Python for Spark's workers. Otherwise Spark uses whichever
+    # `python3` comes first on the PATH.
+    # SPARK_LOCAL_IP: this machine's address. Otherwise Spark looks up the machine's name,
+    # which fails with no network when the name is not in the hosts file. A value the
+    # user set is kept.
+    starting = {
+        "PYSPARK_PYTHON": sys.executable,
+        "SPARK_LOCAL_IP": os.environ.get("SPARK_LOCAL_IP", "127.0.0.1"),
+    }
+    saved = {name: os.environ.get(name) for name in starting}
+    os.environ.update(starting)
     try:
         session = builder.getOrCreate()
     finally:
-        if saved is None:
-            del os.environ["PYSPARK_PYTHON"]
-        else:
-            os.environ["PYSPARK_PYTHON"] = saved
+        for name, before in saved.items():
+            if before is None:
+                del os.environ[name]
+            else:
+                os.environ[name] = before
 
     # If a session was already running, Spark kept its own warehouse instead of ours.
     used = Path((session.conf.get("spark.sql.warehouse.dir") or "").removeprefix("file:"))

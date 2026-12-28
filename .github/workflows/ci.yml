@@ -95,11 +95,14 @@ jobs:
             echo "No network: pypi.org cannot be reached."
             uv run --locked --offline pytest examples/retail_sales
         # sudo is needed to make the namespace, and keeps only the variables passed with env,
-        # so each one the run needs is named. setpriv then goes back to the normal user. An
-        # empty script would pass without running anything, so that is an error.
+        # so each one the run needs is named. setup-uv leaves its two variables unset on tag
+        # pushes, where it skips the cache, so they are passed only when set: an empty value
+        # would stop uv. setpriv then goes back to the normal user. An empty script would
+        # pass without running anything, so that is an error.
         run: >-
           sudo env "PATH=$PATH" "HOME=$HOME" "JAVA_HOME=$JAVA_HOME"
-          "UV_CACHE_DIR=$UV_CACHE_DIR" "UV_PYTHON_INSTALL_DIR=$UV_PYTHON_INSTALL_DIR"
+          ${UV_CACHE_DIR:+"UV_CACHE_DIR=$UV_CACHE_DIR"}
+          ${UV_PYTHON_INSTALL_DIR:+"UV_PYTHON_INSTALL_DIR=$UV_PYTHON_INSTALL_DIR"}
           "OFFLINE_RUN=$OFFLINE_RUN"
           unshare --net --
           sh -c 'test -n "$OFFLINE_RUN" || { echo "The script did not reach the namespace." >&2; exit 1; };

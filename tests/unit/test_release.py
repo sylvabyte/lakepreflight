@@ -7,7 +7,10 @@ text, because the project has no YAML library.
 """
 
 import importlib.util
+import os
 import re
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
@@ -44,6 +47,21 @@ def unpinned(workflow: str) -> list[str]:
     pinned = re.compile(r"[\w.-]+/[\w.-]+@[0-9a-f]{40} # v\d+(\.\d+)*")
     local = re.compile(r"\./\.github/workflows/[\w.-]+\.ya?ml")
     return [line for line in lines if not (pinned.fullmatch(line) or local.fullmatch(line))]
+
+
+# setup-uv sets these, but not for a tag push, where it turns its cache off. The release
+# runs CI for a tag, so a job may pass them on only when they are set.
+SETUP_UV_VARIABLES = ("UV_CACHE_DIR", "UV_PYTHON_INSTALL_DIR")
+
+
+def passed_even_when_empty(run: str) -> list[str]:
+    """setup-uv variables passed on as "NAME=$NAME", without ${NAME:+...} around them."""
+    found = []
+    for name in SETUP_UV_VARIABLES:
+        for match in re.finditer(rf'"{name}=\${name}"', run):
+            if not run[: match.start()].endswith(f"${{{name}:+"):
+                found.append(name)
+    return found
 
 
 def changelog_problem(markdown: str, version: str) -> str | None:
@@ -126,6 +144,28 @@ def test_each_publish_job_has_its_own_environment_and_index() -> None:
     assert "repository-url" not in real  # PyPI is the publish action's default
 
 
+def test_the_offline_job_passes_setup_uv_variables_only_when_set() -> None:
+    offline = jobs(read(WORKFLOWS / "ci.yml"))["offline-example"]
+    for name in SETUP_UV_VARIABLES:
+        assert f'${{{name}:+"{name}=${name}"}}' in offline, name
+    assert passed_even_when_empty(offline) == []
+
+
+@pytest.mark.skipif(
+    shutil.which("sh") is None, reason="needs a POSIX shell, as CI's Linux jobs have"
+)
+@pytest.mark.parametrize(
+    ("value", "arguments"), [(None, ""), ("", ""), ("/tmp/c", "UV_CACHE_DIR=/tmp/c")]
+)
+def test_an_unset_variable_adds_no_argument(value: str | None, arguments: str) -> None:
+    env = {k: v for k, v in os.environ.items() if k != "UV_CACHE_DIR"}
+    if value is not None:
+        env["UV_CACHE_DIR"] = value
+    script = 'set -- ${UV_CACHE_DIR:+"UV_CACHE_DIR=$UV_CACHE_DIR"}; printf %s "$*"'
+    run = subprocess.run(["sh", "-c", script], env=env, capture_output=True, text=True, check=True)
+    assert run.stdout == arguments
+
+
 # CHANGELOG.md
 
 
@@ -170,6 +210,14 @@ def test_a_refused_tag_prints_nothing_for_release_yml_and_fails(
 def test_the_script_needs_exactly_one_tag(capsys: pytest.CaptureFixture[str]) -> None:
     assert load_script().main(["release_version.py"]) == 2
     assert "usage" in capsys.readouterr().err
+
+
+def test_a_variable_passed_even_when_empty_is_found() -> None:
+    run = (
+        'sudo env "UV_CACHE_DIR=$UV_CACHE_DIR" '
+        '${UV_PYTHON_INSTALL_DIR:+"UV_PYTHON_INSTALL_DIR=$UV_PYTHON_INSTALL_DIR"} unshare'
+    )
+    assert passed_even_when_empty(run) == ["UV_CACHE_DIR"]
 
 
 def test_an_action_pinned_to_a_tag_is_found() -> None:

@@ -108,6 +108,23 @@ def pyproject() -> dict:  # type: ignore[type-arg]
     return tomllib.loads(read(ROOT / "pyproject.toml"))
 
 
+def ci_checks() -> list[str]:
+    """The commands the checks job runs, as a contributor types them, without --locked."""
+    ci = read(ROOT / ".github" / "workflows" / "ci.yml")
+    job = ci.split("\n  checks:\n", 1)[1].split("\n\n", 1)[0]
+    commands = re.findall(r"^\s+- run: (.+)$", job, flags=re.MULTILINE)
+    return [c.replace(" --locked", "") for c in commands if c != "uv sync --locked"]
+
+
+def missing_commands(markdown: str) -> list[str]:
+    """CI's checks, and one command per CI PySpark version, that the text does not show."""
+    wanted = ci_checks() + [
+        f'uv run --isolated --python {python} --with "pyspark=={pyspark}.*" pytest'
+        for python, pyspark in sorted(ci_matrix())
+    ]
+    return [command for command in wanted if command not in markdown]
+
+
 def minor(version: str) -> tuple[int, int]:
     major, minor_part = version.split(".")[:2]
     return int(major), int(minor_part)
@@ -166,7 +183,32 @@ def test_the_readme_says_whether_pypi_has_this_version() -> None:
     assert install_note_problem(read(README), pyproject()["project"]["version"]) is None
 
 
+# CONTRIBUTING.md, which is read on GitHub, where relative links work
+
+
+def test_every_contributing_link_points_at_a_file_in_this_repository() -> None:
+    assert broken_links(read(ROOT / "CONTRIBUTING.md"), ROOT, relative_allowed=True) == []
+
+
+def test_contributing_shows_every_check_that_ci_runs() -> None:
+    assert ci_checks(), "no commands found in the checks job of ci.yml"
+    assert missing_commands(read(ROOT / "CONTRIBUTING.md")) == []
+
+
+def test_the_readme_links_to_contributing() -> None:
+    assert f"{GITHUB}blob/main/CONTRIBUTING.md" in read(README)
+
+
 # Misuse: each check must catch the mistake it is there for
+
+
+def test_a_check_missing_from_the_guide_is_found() -> None:
+    assert ci_checks() == ["uv run ruff check .", "uv run ruff format --check .",
+                           "uv run mypy", "uv build"]  # fmt: skip
+    missing = missing_commands("uv run ruff check .\nuv run mypy\n")
+    assert "uv run ruff format --check ." in missing
+    assert 'uv run --isolated --python 3.11 --with "pyspark==3.5.*" pytest' in missing
+    assert "uv run ruff check ." not in missing
 
 
 def test_a_link_to_a_missing_file_or_heading_is_found(tmp_path: Path) -> None:

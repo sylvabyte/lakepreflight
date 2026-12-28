@@ -28,11 +28,15 @@ jobs:
     outputs:
       final: ${{ steps.tag.outputs.final }}
     steps:
+      # The full history brings origin's main and develop, so the tag's branch can be
+      # checked.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # Fails unless the tag is v plus the version in pyproject.toml, and says where to
-      # publish: final=true for PyPI, final=false for TestPyPI.
+          fetch-depth: 0
+      # Fails unless the tag is v plus the version in pyproject.toml, and a final release
+      # is tagged on main and a pre-release on develop. Then it says where to publish:
+      # final=true for PyPI, final=false for TestPyPI.
       - id: tag
         run: python3 .github/scripts/release_version.py "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2

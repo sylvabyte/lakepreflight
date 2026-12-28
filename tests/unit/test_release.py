@@ -1,9 +1,10 @@
 """The release workflow publishes only what it should, where it should.
 
 `.github/workflows/release.yml` runs when a maintainer pushes a tag such as `v0.1.0a1`.
-It runs CI, checks the tag against pyproject.toml, builds once, then publishes a
-pre-release to TestPyPI or a final release to PyPI. These tests read the workflow as
-text, because the project has no YAML library.
+It runs CI, checks the tag against pyproject.toml and against its branch (main for a
+final release, develop for a pre-release), builds once, then publishes a pre-release to
+TestPyPI or a final release to PyPI. These tests read the workflow as text, because the
+project has no YAML library. The branch tests use a small Git repository of their own.
 """
 
 import importlib.util
@@ -79,6 +80,43 @@ def version() -> str:
     return match.group(1)
 
 
+def git(repo: Path, *args: str) -> str:
+    run = subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, check=True)
+    return run.stdout.strip()
+
+
+@pytest.fixture
+def commits(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
+    """A repository like the release job's checkout, run from its folder.
+
+    One commit is only on main, as a merge from a pull request is, and one is only on
+    develop. Both branches exist only as origin's copies, as after a full fetch.
+    """
+    if shutil.which("git") is None:
+        pytest.skip("needs git")
+    # No settings from this computer, such as commit signing, and an invented author.
+    (tmp_path / "empty.gitconfig").write_text("")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "empty.gitconfig"))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    for role in ("AUTHOR", "COMMITTER"):
+        monkeypatch.setenv(f"GIT_{role}_NAME", "Test Maintainer")
+        monkeypatch.setenv(f"GIT_{role}_EMAIL", "maintainer@example.invalid")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git(repo, "init", "-q")
+    git(repo, "commit", "-q", "--allow-empty", "-m", "start")
+    start = git(repo, "rev-parse", "HEAD")
+    git(repo, "commit", "-q", "--allow-empty", "-m", "new work")
+    found = {"develop": git(repo, "rev-parse", "HEAD")}
+    git(repo, "checkout", "-q", "--detach", start)
+    git(repo, "commit", "-q", "--allow-empty", "-m", "merge into main")
+    found["main"] = git(repo, "rev-parse", "HEAD")
+    for branch, commit in found.items():
+        git(repo, "update-ref", f"refs/remotes/origin/{branch}", commit)
+    monkeypatch.chdir(repo)
+    return found
+
+
 # The tag check that release.yml runs before building
 
 
@@ -91,13 +129,29 @@ def test_a_pre_release_goes_to_testpypi(pre: str) -> None:
     assert load_script().release_kind(f"v{pre}", pre) == "pre-release"
 
 
+def test_a_final_release_may_be_tagged_on_main(commits: dict[str, str]) -> None:
+    load_script().check_branch("v1.2.3", "final", commits["main"])
+
+
+def test_a_pre_release_may_be_tagged_on_develop(commits: dict[str, str]) -> None:
+    load_script().check_branch("v1.2.3a1", "pre-release", commits["develop"])
+
+
+@pytest.mark.parametrize(
+    ("branch", "wanted", "out"),
+    [("develop", "0.1.0a1", "final=false"), ("main", "1.0.0", "final=true")],
+)
 def test_the_script_prints_what_release_yml_reads(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    commits: dict[str, str],
+    capsys: pytest.CaptureFixture[str],
+    branch: str,
+    wanted: str,
+    out: str,
 ) -> None:
-    (tmp_path / "pyproject.toml").write_text('[project]\nname = "x"\nversion = "0.1.0a1"\n')
-    monkeypatch.chdir(tmp_path)
-    assert load_script().main(["release_version.py", "v0.1.0a1"]) == 0
-    assert capsys.readouterr().out == "final=false\n"
+    git(Path.cwd(), "checkout", "-q", "--detach", commits[branch])
+    Path("pyproject.toml").write_text(f'[project]\nname = "x"\nversion = "{wanted}"\n')
+    assert load_script().main(["release_version.py", f"v{wanted}"]) == 0
+    assert capsys.readouterr().out == f"{out}\n"
 
 
 # The workflow itself
@@ -124,6 +178,15 @@ def test_ci_runs_before_the_build_and_the_tag_is_checked_before_building() -> No
     build = steps["build"]
     assert "needs: ci" in build
     assert build.index("release_version.py") < build.index("uv build")
+
+
+def test_the_build_fetches_both_branches_before_the_tag_is_checked() -> None:
+    # Without the full history, the checkout has neither origin/main nor origin/develop.
+    build = jobs(read(WORKFLOWS / "release.yml"))["build"]
+    assert re.search(
+        r"actions/checkout@\S+ # v[\d.]+\n {8}with:\n( {10}\S.*\n)*? {10}fetch-depth: 0\n", build
+    )
+    assert build.index("fetch-depth: 0") < build.index("release_version.py")
 
 
 def test_only_the_publish_jobs_may_log_in_to_pypi() -> None:
@@ -205,6 +268,35 @@ def test_a_refused_tag_prints_nothing_for_release_yml_and_fails(
     out, err = capsys.readouterr()
     assert out == ""
     assert "does not match" in err
+
+
+def test_a_final_release_tagged_on_develop_is_refused(commits: dict[str, str]) -> None:
+    with pytest.raises(ValueError, match="v1.2.3 is a final release, so it must be tagged on main"):
+        load_script().check_branch("v1.2.3", "final", commits["develop"])
+
+
+def test_a_pre_release_tagged_on_main_is_refused(commits: dict[str, str]) -> None:
+    with pytest.raises(
+        ValueError, match="v1.2.3a1 is a pre-release, so it must be tagged on develop"
+    ):
+        load_script().check_branch("v1.2.3a1", "pre-release", commits["main"])
+
+
+def test_a_checkout_without_the_branches_is_refused(commits: dict[str, str]) -> None:
+    git(Path.cwd(), "update-ref", "-d", "refs/remotes/origin/main")
+    with pytest.raises(ValueError, match="cannot see origin/main.*fetch-depth: 0"):
+        load_script().check_branch("v1.2.3", "final", commits["main"])
+
+
+def test_a_tag_on_the_wrong_branch_prints_nothing_for_release_yml_and_fails(
+    commits: dict[str, str], capsys: pytest.CaptureFixture[str]
+) -> None:
+    git(Path.cwd(), "checkout", "-q", "--detach", commits["develop"])
+    Path("pyproject.toml").write_text('[project]\nname = "x"\nversion = "1.0.0"\n')
+    assert load_script().main(["release_version.py", "v1.0.0"]) == 1
+    out, err = capsys.readouterr()
+    assert out == ""
+    assert "::error::v1.0.0 is a final release, so it must be tagged on main" in err
 
 
 def test_the_script_needs_exactly_one_tag(capsys: pytest.CaptureFixture[str]) -> None:

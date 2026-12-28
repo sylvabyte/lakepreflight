@@ -1,0 +1,19 @@
+{
+  "notebook": "pip_notebook",
+  "date": "2026-12-26",
+  "environment": {
+    "spark": "4.2.0",
+    "python": "3.12.3",
+    "runtime": "client.6.10"
+  },
+  "same_as_first_run": [
+    "pip_code_after_install",
+    "pip_code_after_restart"
+  ],
+  "answers": {
+    "pip_variables_set_after_restart": {
+      "variable_set_after_restart_kept": false,
+      "variables_kept_after_restart_in_pip_cell": false
+    }
+  }
+}

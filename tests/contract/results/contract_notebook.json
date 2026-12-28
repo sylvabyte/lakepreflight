@@ -1,0 +1,285 @@
+{
+  "notebook": "contract_notebook",
+  "date": "2026-12-25",
+  "environment": {
+    "spark": "4.2.0",
+    "python": "3.12.3",
+    "runtime": "client.6.10",
+    "session_class": "pyspark.sql.connect.session.SparkSession"
+  },
+  "answers": {
+    "widgets_redefine_default": {
+      "text": {
+        "value": "second"
+      },
+      "dropdown": {
+        "value": "second"
+      },
+      "combobox": {
+        "value": "second"
+      },
+      "multiselect": {
+        "value": "second"
+      }
+    },
+    "widgets_remove_missing": {
+      "remove": {
+        "error": "Py4JJavaError: An error occurred while calling RemoveWidget.\n: com.databricks.dbutils_v1.InputWidgetNotDefined: No input widget named lp_never_defined is defined\n\tat com.databricks.backend.daemon.driver.NotebookArguments.checkExists(NotebookArguments.scala:93)\n\tat com.databricks.backend.daemon.drive"
+      }
+    },
+    "widgets_outside_choices": {
+      "dropdown_default_outside": {
+        "error": "Py4JJavaError: An error occurred while calling CreateDropdownWidget.\n: com.databricks.dbutils_v1.DefaultValueNotInChoicesList: Selection sequence must include c\n\tat com.databricks.backend.daemon.driver.NotebookArguments.createDropdownWidget(NotebookArguments.scala:165)\n\tat com.databricks.backend.dae"
+      },
+      "multiselect_default_outside": {
+        "error": "Py4JJavaError: An error occurred while calling CreateMultiselectWidget.\n: com.databricks.dbutils_v1.DefaultValueNotInChoicesList: Selection sequence must include c\n\tat com.databricks.backend.daemon.driver.NotebookArguments.createMultiselectWidget(NotebookArguments.scala:223)\n\tat com.databricks.backe"
+      },
+      "multiselect_empty_default": {
+        "error": "Py4JJavaError: An error occurred while calling CreateMultiselectWidget.\n: com.databricks.dbutils_v1.DefaultValueNotInChoicesList: Selection sequence must include \n\tat com.databricks.backend.daemon.driver.NotebookArguments.createMultiselectWidget(NotebookArguments.scala:223)\n\tat com.databricks.backen"
+      }
+    },
+    "widgets_combobox_outside_choices": {
+      "combobox_default_outside": {
+        "value": "c"
+      }
+    },
+    "widgets_non_string": {
+      "text_int_default": {
+        "error": "TypeError: Cannot set com.databricks.notebook.TextWidget.default_value to 5: 5 has type <class 'int'>, but expected one of: (<class 'bytes'>, <class 'str'>) for field TextWidget.default_value"
+      },
+      "dropdown_int_choices": {
+        "error": "TypeError: 1 has type <class 'int'>, but expected one of: (<class 'bytes'>, <class 'str'>)"
+      },
+      "dropdown_int_default_and_choices": {
+        "error": "TypeError: Cannot set com.databricks.notebook.DropdownWidget.default_value to 1: 1 has type <class 'int'>, but expected one of: (<class 'bytes'>, <class 'str'>) for field DropdownWidget.default_value"
+      }
+    },
+    "secrets_case": {
+      "exact": {
+        "error": "Py4JJavaError: An error occurred while calling GetSecret.\n: java.lang.IllegalArgumentException: Secret does not exist with scope: lakepreflight_checks and key: demo_key\n\tat com.databricks.backend.common.rpc.SimpleSecretManagerClient.getSecret(SecretManagerClient.scala:301)\n\tat com.databricks.dbutils"
+      },
+      "scope_upper": {
+        "error": "Py4JJavaError: An error occurred while calling GetSecret.\n: java.lang.IllegalArgumentException: Secret does not exist with scope: LAKEPREFLIGHT_CHECKS and key: demo_key\n\tat com.databricks.backend.common.rpc.SimpleSecretManagerClient.getSecret(SecretManagerClient.scala:301)\n\tat com.databricks.dbutils"
+      },
+      "key_upper": {
+        "error": "Py4JJavaError: An error occurred while calling GetSecret.\n: java.lang.IllegalArgumentException: Secret does not exist with scope: lakepreflight_checks and key: DEMO_KEY\n\tat com.databricks.backend.common.rpc.SimpleSecretManagerClient.getSecret(SecretManagerClient.scala:301)\n\tat com.databricks.dbutils"
+      }
+    },
+    "secrets_list_shape": {
+      "list": {
+        "error": "Py4JJavaError: An error occurred while calling ListSecrets.\n: java.lang.IllegalArgumentException: Scope does not exist with name lakepreflight_checks\n\tat com.databricks.backend.common.rpc.SimpleSecretManagerClient.listSecrets(SecretManagerClient.scala:314)\n\tat com.databricks.dbutils_v1.impl.SecretUt"
+      },
+      "listScopes": {
+        "value": {
+          "first_type": null,
+          "first_fields": null,
+          "our_scope_listed": false
+        }
+      }
+    },
+    "fs_ls_shape": {
+      "ls": {
+        "value": {
+          "folder_name": "folder/",
+          "folder_path": "dbfs:<run>/ls/folder/",
+          "folder_size": 0,
+          "file_size": 3,
+          "modification_time_is_ms": true,
+          "ls_of_file": [
+            "dbfs:<run>/ls/file.txt"
+          ]
+        }
+      }
+    },
+    "fs_return_values": {
+      "mkdirs": {
+        "value": true
+      },
+      "put": {
+        "value": true
+      },
+      "cp": {
+        "value": true
+      },
+      "mv": {
+        "value": true
+      },
+      "rm": {
+        "value": true
+      }
+    },
+    "fs_folder_without_recurse": {
+      "cp_full": {
+        "error": "ExecutionError: Cannot copy directory unless recurse is set to true\n\nJVM stacktrace:\njava.lang.IllegalArgumentException\n\tat com.databricks.backend.daemon.dbutils.FSUtils.$anonfun$withCpSafetyChecks$2(DBUtilsCore.scala:237)\n\tat com.databricks.backend.daemon.dbutils.FSUtils.withFsSafetyCheck(DBUtilsCo"
+      },
+      "cp_empty": {
+        "error": "ExecutionError: Cannot copy directory unless recurse is set to true\n\nJVM stacktrace:\njava.lang.IllegalArgumentException\n\tat com.databricks.backend.daemon.dbutils.FSUtils.$anonfun$withCpSafetyChecks$2(DBUtilsCore.scala:237)\n\tat com.databricks.backend.daemon.dbutils.FSUtils.withFsSafetyCheck(DBUtilsCo"
+      },
+      "mv_full": {
+        "error": "ExecutionError: Cannot move directory unless recurse is set to true\n\nJVM stacktrace:\njava.lang.IllegalArgumentException\n\tat com.databricks.backend.daemon.dbutils.FSUtils.$anonfun$withMvSafetyChecks$2(DBUtilsCore.scala:263)\n\tat com.databricks.backend.daemon.dbutils.FSUtils.withFsSafetyCheck(DBUtilsCo"
+      },
+      "mv_empty": {
+        "error": "ExecutionError: Cannot move directory unless recurse is set to true\n\nJVM stacktrace:\njava.lang.IllegalArgumentException\n\tat com.databricks.backend.daemon.dbutils.FSUtils.$anonfun$withMvSafetyChecks$2(DBUtilsCore.scala:263)\n\tat com.databricks.backend.daemon.dbutils.FSUtils.withFsSafetyCheck(DBUtilsCo"
+      },
+      "rm_full": {
+        "error": "ExecutionError: (org.apache.hadoop.fs.PathIsNotEmptyDirectoryException) `<volume storage>/run/no_recurse/rm_"
+      },
+      "rm_empty": {
+        "value": {
+          "returned": true,
+          "source_left": false,
+          "target_made": false
+        }
+      }
+    },
+    "fs_rm_missing": {
+      "rm": {
+        "value": false
+      },
+      "rm_recurse": {
+        "value": false
+      }
+    },
+    "fs_file_onto_existing": {
+      "cp_onto_folder": {
+        "value": {
+          "returned": true,
+          "target_now": [
+            "source.txt"
+          ]
+        }
+      },
+      "mv_onto_folder": {
+        "value": {
+          "returned": true,
+          "target_now": [
+            "source.txt"
+          ]
+        }
+      },
+      "cp_onto_file": {
+        "value": {
+          "returned": true,
+          "target_now": "new"
+        }
+      },
+      "mv_onto_file": {
+        "value": {
+          "returned": true,
+          "target_now": "new"
+        }
+      }
+    },
+    "fs_cp_recurse_merge": {
+      "cp": {
+        "value": {
+          "returned": true,
+          "target_now": [
+            "a.txt",
+            "b.txt",
+            "c.txt"
+          ],
+          "b_now": "new b"
+        }
+      }
+    },
+    "fs_put_parents": {
+      "put": {
+        "value": {
+          "returned": true,
+          "made": true
+        }
+      }
+    },
+    "fs_head": {
+      "default": {
+        "value": {
+          "length": 65536,
+          "last_3": "aa\ufffd"
+        }
+      },
+      "max_bytes_4": {
+        "value": "aaaa"
+      }
+    },
+    "fs_missing_error_text": {
+      "ls": {
+        "value": {
+          "has_java_io_FileNotFoundException": false,
+          "error": "ExecutionError: (com.databricks.sql.io.CloudFileNotFoundException) No such file or directory <run>/missing\n\nJVM stacktrace:\ncom.databricks.sql.io.CloudFileNotFoundException\n\tat com.databricks.sql.io.NativeIOUtils.translateToSQLStateExceptions(NativeIOUtils.java:546)\n\tat com.databricks.sql.io.LokiFil"
+        }
+      },
+      "head": {
+        "value": {
+          "has_java_io_FileNotFoundException": false,
+          "error": "ExecutionError: (com.databricks.sql.io.CloudFileNotFoundException) <run>/missing.txt\n\nJVM stacktrace:\ncom.databricks.sql.io.CloudFileNotFoundException\n\tat com.databricks.sql.io.NativeIOUtils.translateToSQLStateExceptions(NativeIOUtils.java:546)\n\tat com.databricks.sql.io.LokiFileSystem$.withWrappedEx"
+        }
+      },
+      "spark_read": {
+        "value": {
+          "has_java_io_FileNotFoundException": false,
+          "error": "AnalysisException: [PATH_NOT_FOUND] Path does not exist: dbfs:<run>/missing.txt. SQLSTATE: 42K03\n\nJVM stacktrace:\norg.apache.spark.sql.AnalysisException\n\tat org.apache.spark.sql.errors.QueryCompilationErrors$.dataPathNotExistError(QueryCompilationErrors.scala:3835)\n\tat org.apache.spark.sql.execution"
+        }
+      }
+    },
+    "paths_no_scheme": {
+      "python_open": {
+        "value": "local disk\n"
+      },
+      "dbutils_fs_head": {
+        "error": "ExecutionError: [DBFS_DISABLED] Public DBFS root is disabled. Access is denied on path: /tmp/lakepreflight_checks.txt SQLSTATE: 56038\n\nJVM stacktrace:\ncom.databricks.backend.daemon.data.client.DbfsUnsupportedOperationSparkException\n\tat com.databricks.backend.daemon.data.client.DbfsExceptionMapperImp"
+      },
+      "dbutils_fs_head_file_scheme": {
+        "error": "ExecutionError: (com.databricks.backend.daemon.driver.LocalFilesystemAccessDeniedException) Cannot access non /Workspace local filesystem path: file:/tmp/lakepreflight_checks.txt\n\nJVM stacktrace:\ncom.databricks.backend.daemon.driver.LocalFilesystemAccessDeniedException\n\tat com.databricks.backend.dae"
+      },
+      "spark_read_text": {
+        "error": "UnsupportedOperationException: [DBFS_DISABLED] Public DBFS root is disabled. Access is denied on path: /tmp/lakepreflight_checks.txt SQLSTATE: 56038\n\nJVM stacktrace:\ncom.databricks.backend.daemon.data.client.DbfsUnsupportedOperationSparkException\n\tat com.databricks.backend.daemon.data.client.DbfsExc"
+      }
+    },
+    "session_time_zone": {
+      "value": {
+        "value": "Etc/UTC"
+      }
+    },
+    "session_timestamp_collect": {
+      "collect": {
+        "value": {
+          "repr": "datetime.datetime(2026, 12, 1, 0, 0)",
+          "equals_midnight": true,
+          "tzinfo": "None"
+        }
+      },
+      "python_time_zone": {
+        "value": {
+          "TZ": "Etc/UTC",
+          "tzname": [
+            "UTC",
+            "UTC"
+          ]
+        }
+      }
+    },
+    "session_ansi": {
+      "value": {
+        "value": "true"
+      },
+      "divide_by_zero": {
+        "error": "ArithmeticException: [DIVIDE_BY_ZERO] Division by zero. Use `try_divide` to tolerate divisor being 0 and return NULL instead. If necessary set \"spark.sql.ansi.enabled\" to \"false\" to bypass this error. SQLSTATE: 22012\n== SQL (line 1, position 8) ==\nSELECT 1 / 0 AS x\n       ^^^^^\n\n\nJVM stacktrace:\norg"
+      }
+    },
+    "session_get_or_create": {
+      "builder_get_or_create": {
+        "value": {
+          "is_spark": true,
+          "view_seen_by_spark": true
+        }
+      },
+      "get_active_session": {
+        "value": {
+          "is_spark": true,
+          "view_seen_by_spark": true
+        }
+      }
+    }
+  }
+}

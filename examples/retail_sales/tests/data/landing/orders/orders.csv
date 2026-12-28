@@ -1,0 +1,10 @@
+order_id,store_id,product,quantity,unit_price,order_date
+O-1001,S01,coffee beans,2,8.50,2026-12-01
+O-1002,S01,green tea,1,4.25,2026-12-01
+O-1003,S02,coffee beans,3,8.50,2026-12-01
+O-1004,S02,oat milk,2,2.75,2026-12-01
+O-1005,S03,green tea,4,4.25,2026-12-01
+O-1006,S03,oat milk,0,2.75,2026-12-01
+O-1007,S03,coffee beans,-1,8.50,2026-12-01
+O-1008,S01,coffee beans,1,8.50,2026-12-02
+O-1009,S02,green tea,2,4.25,2026-12-02

@@ -1,0 +1,108 @@
+{
+  "notebook": "sql_notebook",
+  "date": "2026-12-25",
+  "environment": {
+    "spark": "4.2.0",
+    "python": "3.12.3",
+    "runtime": "client.6.10",
+    "session_class": "pyspark.sql.connect.session.SparkSession"
+  },
+  "answers": {
+    "sql_sqldf": {
+      "before_any_sql": {
+        "value": "not set"
+      },
+      "after_query": {
+        "value": {
+          "columns": [
+            "marker"
+          ],
+          "rows": [
+            {
+              "marker": "query"
+            }
+          ]
+        }
+      },
+      "after_create_view": {
+        "value": {
+          "columns": [
+            "marker"
+          ],
+          "rows": [
+            {
+              "marker": "query"
+            }
+          ]
+        }
+      },
+      "after_two_queries_in_one_cell": {
+        "value": {
+          "columns": [
+            "marker"
+          ],
+          "rows": [
+            {
+              "marker": "second"
+            }
+          ]
+        }
+      },
+      "after_query_then_view_in_one_cell": {
+        "value": {
+          "columns": [
+            "marker"
+          ],
+          "rows": [
+            {
+              "marker": "second"
+            }
+          ]
+        }
+      }
+    },
+    "sql_named_param": {
+      "named": {
+        "value": {
+          "columns": [
+            "run_date",
+            "run_date_type",
+            "count",
+            "count_type"
+          ],
+          "rows": [
+            {
+              "run_date": "2026-12-01",
+              "run_date_type": "string",
+              "count": "5",
+              "count_type": "string"
+            }
+          ]
+        }
+      }
+    },
+    "sql_dollar_param": {
+      "inside_quotes": {
+        "value": {
+          "columns": [
+            "run_date"
+          ],
+          "rows": [
+            {
+              "run_date": ""
+            }
+          ]
+        }
+      },
+      "without_quotes": {
+        "value": "not set"
+      }
+    }
+  },
+  "seen_on_screen": {
+    "sql_dollar_param": {
+      "without_quotes": "The cell 'SELECT ${lp_count} AS count' fails with: [UNRESOLVED_COLUMN.WITHOUT_SUGGESTION] A column, variable, or function parameter with name `AS` cannot be resolved. SQLSTATE: 42703, showing the SQL as 'SELECT  AS count'.",
+      "hint": "Below the error, Databricks says: 'SQL query contains $ parameter. Migrate to the parameter marker syntax, :param', and lists 'Parameter values: lp_count: <empty>', although the widget lp_count holds 5."
+    }
+  }
+}

@@ -1,0 +1,89 @@
+name: Release
+
+# A maintainer pushes a tag such as v0.1.0a1 after the version change is merged. CI runs
+# first. Then one job checks the tag and builds the package once, and one publish job
+# uploads exactly those files: a pre-release to TestPyPI, a final release to PyPI.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+# Two releases never run at once, and a running one is never cancelled halfway.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+# Actions are pinned to a commit, because a tag can be moved to different code.
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    name: Check the tag and build
+    needs: ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      final: ${{ steps.tag.outputs.final }}
+    steps:
+      # The full history brings origin's main and develop, so the tag's branch can be
+      # checked.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      # Fails unless the tag is v plus the version in pyproject.toml, and a final release
+      # is tagged on main and a pre-release on develop. Then it says where to publish:
+      # final=true for PyPI, final=false for TestPyPI.
+      - id: tag
+        run: python3 .github/scripts/release_version.py "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv build
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  # Trusted publishing: PyPI and TestPyPI accept these jobs because they run from this
+  # repository, this workflow and the named environment. No password or token is stored.
+  publish-testpypi:
+    name: Publish to TestPyPI
+    needs: build
+    if: needs.build.outputs.final == 'false'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/p/lakepreflight
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          repository-url: https://test.pypi.org/legacy/
+
+  # The pypi environment requires a maintainer's approval before this job starts.
+  publish-pypi:
+    name: Publish to PyPI
+    needs: build
+    if: needs.build.outputs.final == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: pypi
+      url: https://pypi.org/p/lakepreflight
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3

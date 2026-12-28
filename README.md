@@ -2,8 +2,6 @@
 
 Test Databricks notebooks offline with pytest. No cluster, no token.
 
-> **Not on PyPI yet.** The first release is being prepared. Until then, you can try LakePreflight from a clone of this repository with [uv](https://docs.astral.sh/uv/): run `uv sync`, then `uv run pytest`.
-
 LakePreflight runs an unmodified Databricks notebook inside an ordinary pytest test, on your laptop or a CI machine. It gives the notebook:
 
 - a local Spark session,

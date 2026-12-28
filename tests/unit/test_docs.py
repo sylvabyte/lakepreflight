@@ -86,6 +86,24 @@ def install_note_problem(markdown: str, version: str) -> str | None:
     return None
 
 
+# PyPI shows the README's images only from a full address, so they come from main.
+RAW = "https://raw.githubusercontent.com/sylvabyte/lakepreflight/main/"
+IMAGE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)\)")
+
+
+def image_problems(markdown: str, root: Path) -> list[str]:
+    """Images without alt text, not served from main, or missing from this checkout."""
+    problems = []
+    for alt, target in IMAGE.findall(markdown):
+        if not alt.strip():
+            problems.append(f"{target}: no alt text")
+        if not target.startswith(RAW):
+            problems.append(f"{target}: use {RAW}..., so that PyPI shows it")
+        elif not (root / target[len(RAW) :]).is_file():
+            problems.append(f"{target}: no such file")
+    return problems
+
+
 def timestamp_mentions_outside(markdown: str, section: str) -> list[str]:
     return [
         heading
@@ -181,6 +199,12 @@ def test_the_readme_mentions_timestamps_only_as_a_limitation() -> None:
 
 def test_the_readme_says_whether_pypi_has_this_version() -> None:
     assert install_note_problem(read(README), pyproject()["project"]["version"]) is None
+
+
+def test_the_readme_shows_the_quick_start_recording() -> None:
+    readme = read(README)
+    assert f"{RAW}docs/images/quickstart.gif)" in readme
+    assert image_problems(readme, ROOT) == []
 
 
 # CONTRIBUTING.md, which is read on GitHub, where relative links work
@@ -289,6 +313,25 @@ def test_calling_the_library_a_sandbox_is_found() -> None:
 )
 def test_a_wrong_install_note_is_found(markdown: str, version: str) -> None:
     assert install_note_problem(markdown, version) is not None
+
+
+def test_an_image_pypi_cannot_show_or_that_is_missing_is_found(tmp_path: Path) -> None:
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "here.gif").write_bytes(b"GIF89a")
+    markdown = (
+        "![A recording.](docs/here.gif)\n"
+        f"![]({RAW}docs/here.gif)\n"
+        f"![A recording.]({RAW}docs/gone.gif)\n"
+        "![A recording.](https://raw.githubusercontent.com/sylvabyte/lakepreflight/develop/docs/here.gif)\n"
+        f"![A recording.]({RAW}docs/here.gif)\n"
+    )
+    assert image_problems(markdown, tmp_path) == [
+        f"docs/here.gif: use {RAW}..., so that PyPI shows it",
+        f"{RAW}docs/here.gif: no alt text",
+        f"{RAW}docs/gone.gif: no such file",
+        "https://raw.githubusercontent.com/sylvabyte/lakepreflight/develop/docs/here.gif: "
+        f"use {RAW}..., so that PyPI shows it",
+    ]
 
 
 def test_a_timestamp_claim_outside_the_limitations_is_found() -> None:

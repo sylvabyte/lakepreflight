@@ -10,6 +10,8 @@ LakePreflight runs an unmodified Databricks notebook inside an ordinary pytest t
 
 Then the test checks what the notebook left behind. LakePreflight catches mistakes before a notebook reaches a workspace. It does not replace testing on real Databricks: permissions, Auto Loader, Photon, Delta tables and cluster behavior still need one.
 
+![A terminal running the quick start below. pytest passes. Then the notebook is changed to sum only price instead of qty times price, and pytest fails, showing each store's wrong total next to the expected one.](https://raw.githubusercontent.com/sylvabyte/lakepreflight/main/docs/images/quickstart.gif)
+
 ## Install
 
 ```bash

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "lakepreflight"
-version = "0.1.0.dev0"
+version = "0.1.0a1"
 description = "Test Databricks notebooks offline with pytest. No cluster, no token."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -14,7 +14,7 @@ authors = [{ name = "The LakePreflight Authors" }]
 maintainers = [{ name = "Rajas Sanjay Ubhare" }, { name = "Mayankkumar Patel" }]
 keywords = ["databricks", "pyspark", "pytest", "testing", "data-engineering"]
 classifiers = [
-    "Development Status :: 2 - Pre-Alpha",
+    "Development Status :: 3 - Alpha",
     "Framework :: Pytest",
     "Intended Audience :: Developers",
     "Programming Language :: Python :: 3",

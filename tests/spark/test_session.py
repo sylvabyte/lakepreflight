@@ -1,4 +1,5 @@
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -89,3 +90,68 @@ def test_workers_use_the_python_that_runs_the_tests() -> None:
     version = F.udf(lambda _: ".".join(map(str, __import__("sys").version_info[:2])))
     (row,) = spark.range(1).select(version("id")).collect()
     assert row[0] == ".".join(map(str, sys.version_info[:2]))
+
+
+# Starting Spark with no network. Spark's start-up asks Java for this machine's address,
+# and Java finds it by looking up the machine's name, unless SPARK_LOCAL_IP is set. With
+# no network, the lookup fails whenever the name is not in the hosts file. An empty hosts
+# file for Java gives the same situation on any machine. Each test starts Spark in a new
+# process, so the shared session of this test run is not touched.
+
+START = """
+import os
+from lakepreflight.session import shared_session
+spark = shared_session()
+print("count", spark.range(3).count())
+print("spark saw", spark.sparkContext._jvm.java.lang.System.getenv("SPARK_LOCAL_IP"))
+print("left behind", os.environ.get("SPARK_LOCAL_IP"))
+"""
+
+
+def start_spark(tmp_path: Path, **env: str) -> "subprocess.CompletedProcess[str]":
+    clean = {
+        k: v for k, v in os.environ.items() if k not in ("SPARK_LOCAL_IP", "JAVA_TOOL_OPTIONS")
+    }
+    return subprocess.run(
+        [sys.executable, "-c", START],
+        cwd=tmp_path,
+        env={**clean, **env},
+        capture_output=True,
+        text=True,
+        timeout=180,
+    )
+
+
+def no_name_lookup(tmp_path: Path) -> str:
+    hosts = tmp_path / "empty_hosts"
+    hosts.write_text("")
+    return f"-Djdk.net.hosts.file={hosts}"
+
+
+def test_spark_starts_when_the_machine_name_cannot_be_looked_up(tmp_path: Path) -> None:
+    run = start_spark(tmp_path, JAVA_TOOL_OPTIONS=no_name_lookup(tmp_path))
+    assert run.returncode == 0, run.stderr[-3000:]
+    assert "count 3" in run.stdout
+
+
+def test_the_address_is_set_only_while_spark_starts(tmp_path: Path) -> None:
+    run = start_spark(tmp_path)
+    assert run.returncode == 0, run.stderr[-3000:]
+    assert "spark saw 127.0.0.1" in run.stdout
+    assert "left behind None" in run.stdout
+
+
+def test_an_address_of_your_own_is_given_to_spark_unchanged(tmp_path: Path) -> None:
+    run = start_spark(tmp_path, SPARK_LOCAL_IP="localhost")
+    assert run.returncode == 0, run.stderr[-3000:]
+    assert "spark saw localhost" in run.stdout
+    assert "left behind localhost" in run.stdout
+
+
+# Misuse
+
+
+def test_a_wrong_address_of_your_own_is_not_replaced(tmp_path: Path) -> None:
+    run = start_spark(tmp_path, SPARK_LOCAL_IP="no-such-host.invalid")
+    assert run.returncode != 0
+    assert "no-such-host.invalid" in run.stderr

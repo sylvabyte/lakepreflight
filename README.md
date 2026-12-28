@@ -251,6 +251,8 @@ An independent open-source project by [Sylvabyte Labs](https://github.com/sylvab
 
 Maintainers: Rajas Sanjay Ubhare ([@rajasubhare](https://github.com/rajasubhare)) and Mayankkumar Patel ([@mayankpatelcs](https://github.com/mayankpatelcs)).
 
+What changed in each release is in the [changelog](https://github.com/sylvabyte/lakepreflight/blob/main/CHANGELOG.md).
+
 To report a bug or help, see [Contributing](https://github.com/sylvabyte/lakepreflight/blob/main/CONTRIBUTING.md). To report a security problem privately, see the [security policy](https://github.com/sylvabyte/lakepreflight/blob/main/SECURITY.md).
 
 Everyone taking part is expected to follow the [Code of Conduct](https://github.com/sylvabyte/lakepreflight/blob/main/CODE_OF_CONDUCT.md).

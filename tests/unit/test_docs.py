@@ -199,7 +199,47 @@ def test_the_readme_links_to_contributing() -> None:
     assert f"{GITHUB}blob/main/CONTRIBUTING.md" in read(README)
 
 
+# SECURITY.md
+
+REPORT_FORM = f"{GITHUB}security/advisories/new"
+
+
+def security_problems(markdown: str) -> list[str]:
+    problems = []
+    if REPORT_FORM not in markdown:
+        problems.append("no link to the private report form")
+    if "not a sandbox" not in markdown:
+        problems.append("does not say that LakePreflight is not a sandbox")
+    return problems + [f"sandbox claim: {s}" for s in sandbox_claims(markdown)]
+
+
+def test_every_security_link_points_at_a_file_in_this_repository() -> None:
+    assert broken_links(read(ROOT / "SECURITY.md"), ROOT, relative_allowed=True) == []
+
+
+def test_security_says_how_to_report_and_what_lakepreflight_is_not() -> None:
+    assert security_problems(read(ROOT / "SECURITY.md")) == []
+
+
+def test_the_readme_and_contributing_link_to_security() -> None:
+    assert f"{GITHUB}blob/main/SECURITY.md" in read(README)
+    assert "](SECURITY.md)" in read(ROOT / "CONTRIBUTING.md")
+
+
+@pytest.mark.parametrize("name", ["README.md", "CONTRIBUTING.md", "SECURITY.md"])
+def test_no_document_calls_lakepreflight_a_sandbox(name: str) -> None:
+    assert sandbox_claims(read(ROOT / name)) == []
+
+
 # Misuse: each check must catch the mistake it is there for
+
+
+def test_a_security_policy_without_a_report_form_is_found() -> None:
+    assert security_problems("Open an issue. LakePreflight is a sandbox.") == [
+        "no link to the private report form",
+        "does not say that LakePreflight is not a sandbox",
+        "sandbox claim: LakePreflight is a sandbox.",
+    ]
 
 
 def test_a_check_missing_from_the_guide_is_found() -> None:

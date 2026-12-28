@@ -6,7 +6,7 @@ Thank you for helping. Bug reports, small fixes and notebooks that LakePreflight
 
 - **Found a bug, or a difference from Databricks?** Open an issue with the bug report form. The smallest notebook and test that show the problem help most. Use invented data only.
 - **Want to add a feature?** Open an issue with the feature request form first, so that we can agree on it before you spend time on it.
-- **Found a security problem?** Do not open a public issue. Report it privately through GitHub's [vulnerability report form](https://github.com/sylvabyte/lakepreflight/security/advisories/new).
+- **Found a security problem?** Do not open a public issue. Report it privately, as the [security policy](SECURITY.md) explains.
 - **A new dependency** needs the agreement of both maintainers. LakePreflight depends only on pytest, plus PySpark through the `spark` extra.
 
 ## Set up

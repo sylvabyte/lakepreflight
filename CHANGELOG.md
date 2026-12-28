@@ -2,6 +2,10 @@
 
 Each release of LakePreflight, newest first. Versions follow [PEP 440](https://peps.python.org/pep-0440/): a version such as `0.1.0a1` is a pre-release, published to TestPyPI only.
 
+## 0.1.0 - 2026-12-28
+
+The first release on PyPI: `pip install "lakepreflight[spark]"`. The library is the same as in 0.1.0a1, and the entry below lists what it does.
+
 ## 0.1.0a1 - 2026-12-27
 
 The first pre-release, to check the package and the release workflow before 0.1.0.
